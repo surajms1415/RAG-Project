@@ -16,7 +16,7 @@ def get_engine_args(db_url: str) -> Dict[str, Any]:
     """Returns suitable engine arguments based on dialect."""
     if db_url.startswith("sqlite"):
         return {
-            "connect_args": {"check_same_thread": False},
+            "connect_args": {"check_same_thread": False, "timeout": 30},
             "poolclass": StaticPool if ":memory:" in db_url else None,
         }
     return {

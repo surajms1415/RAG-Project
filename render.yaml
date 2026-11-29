@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: insightflow-backend
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        value: sqlite:///./dev_platform.db
+      - key: AUTO_APPLY_MIGRATIONS
+        value: "true"
+      - key: EMBEDDING_PROVIDER
+        value: gemini
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: DEEPEVAL_TELEMETRY_OPT_OUT
+        value: "YES"
+      - key: GEMINI_API_KEY
+        sync: false

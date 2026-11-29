@@ -1,10 +1,17 @@
 import io
 import os
 import sys
+
+# Ensure tests use local sqlite and avoid hanging on Postgres connect or telemetry
+os.environ.setdefault("DATABASE_URL", "sqlite:///./dev_platform.db")
+os.environ.setdefault("AUTO_APPLY_MIGRATIONS", "False")
+os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] = "YES"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+os.environ["LANGSMITH_TRACING"] = "false"
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from fastapi.testclient import TestClient
 import pandas as pd
 import docx
 import pptx
@@ -16,8 +23,14 @@ from reportlab.lib import colors
 # Add workspace to path
 sys.path.insert(0, os.path.abspath("."))
 
+# Compatibility alias for langchain-community 0.4+ and ragas 0.4+
+try:
+    import langchain_google_vertexai
+    sys.modules["langchain_community.chat_models.vertexai"] = langchain_google_vertexai
+except ImportError:
+    pass
+
 from src.app.core.database import Base, get_db
-from src.app.main import create_application
 
 
 TEST_DB_URL = "sqlite:///:memory:"
@@ -47,6 +60,9 @@ def db_session(test_engine):
 
 @pytest.fixture
 def client(db_session):
+    from fastapi.testclient import TestClient
+    from src.app.main import create_application
+
     app = create_application()
 
     def override_get_db():
@@ -56,8 +72,7 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
+    yield TestClient(app)
     app.dependency_overrides.clear()
 
 

@@ -25,13 +25,13 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = Field(
-        default="postgresql+psycopg://postgres:postgres@localhost:5432/rag_db",
-        description="Database connection URL (PostgreSQL or SQLite fallback for tests)",
+        default="sqlite:///./dev_platform.db",
+        description="Database connection URL (SQLite by default, or PostgreSQL)",
     )
     DATABASE_POOL_SIZE: int = 5
     DATABASE_MAX_OVERFLOW: int = 10
     DATABASE_TIMEOUT_SECONDS: int = 5
-    AUTO_APPLY_MIGRATIONS: bool = False
+    AUTO_APPLY_MIGRATIONS: bool = True
 
     # Ingestion Constraints
     MAX_UPLOAD_SIZE_BYTES: int = Field(

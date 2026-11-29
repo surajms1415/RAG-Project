@@ -28,9 +28,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
         if settings.AUTO_APPLY_MIGRATIONS:
             try:
-                run_migrations()
+                if settings.DATABASE_URL.startswith("sqlite"):
+                    from src.app.core.database import Base, engine
+                    Base.metadata.create_all(bind=engine)
+                    try:
+                        from scripts.seed_business_data import seed_business_data
+                        seed_business_data()
+                    except Exception as seed_err:
+                        logger.warning(f"Initial business data seed skipped: {seed_err}")
+                else:
+                    run_migrations()
             except Exception as e:
-                logger.error(f"Migration auto-run failed: {e}")
+                logger.error(f"Migration/initialization auto-run failed: {e}")
     else:
         logger.warning(f"Database connectivity check failed on startup: {db_health['error']}")
 
