@@ -48,28 +48,79 @@ def preview_table_dataset(
     limit: int = Query(25, ge=1, le=100),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Visualizes live sample data for an approved relational analytics table."""
+    """Visualizes live sample data for an approved relational table or an uploaded CSV/document dataset."""
     approved = get_approved_tables()
-    if table_name.lower() not in approved:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Table '{table_name}' is not in approved analytics whitelist ({list(approved.keys())})",
+    clean_target = table_name.strip()
+
+    # 1. Check if target is a core approved relational database table
+    if clean_target.lower() in approved:
+        tbl = clean_target.lower()
+        sql = text(f"SELECT * FROM {tbl} LIMIT :limit")
+        res = db.execute(sql, {"limit": limit})
+        rows = [dict(row._mapping) for row in res.fetchall()]
+        columns = list(rows[0].keys()) if rows else []
+
+        count_sql = text(f"SELECT COUNT(*) FROM {tbl}")
+        total_count = db.execute(count_sql).scalar() or 0
+
+        return {
+            "table_name": tbl,
+            "total_rows": total_count,
+            "sample_count": len(rows),
+            "columns": columns,
+            "rows": rows,
+        }
+
+    # 2. Check if target is an uploaded document / CSV dataset
+    from src.app.models.document import Document, Chunk
+    doc = db.query(Document).filter(
+        (Document.id == clean_target) | (Document.title == clean_target)
+    ).first()
+
+    if doc:
+        chunks = (
+            db.query(Chunk)
+            .filter(Chunk.document_id == doc.id)
+            .order_by(Chunk.chunk_index.asc())
+            .all()
         )
 
-    # Safely select rows from approved table name
-    sql = text(f"SELECT * FROM {table_name.lower()} LIMIT :limit")
-    res = db.execute(sql, {"limit": limit})
-    rows = [dict(row._mapping) for row in res.fetchall()]
-    columns = list(rows[0].keys()) if rows else []
+        parsed_cols = []
+        parsed_rows = []
 
-    # Get total count
-    count_sql = text(f"SELECT COUNT(*) FROM {table_name.lower()}")
-    total_count = db.execute(count_sql).scalar() or 0
+        # Extract markdown table rows if present (e.g. from CSV or table parsers)
+        for c in chunks:
+            lines = [l.strip() for l in c.content.split("\n") if l.strip()]
+            for line in lines:
+                if line.startswith("|") and line.endswith("|"):
+                    parts = [p.strip() for p in line.split("|")[1:-1]]
+                    if all(p == "---" or set(p) == {"-"} for p in parts):
+                        continue
+                    if not parsed_cols:
+                        parsed_cols = parts
+                    elif len(parts) == len(parsed_cols):
+                        parsed_rows.append(dict(zip(parsed_cols, parts)))
 
-    return {
-        "table_name": table_name.lower(),
-        "total_rows": total_count,
-        "sample_count": len(rows),
-        "columns": columns,
-        "rows": rows,
-    }
+        if not parsed_cols and chunks:
+            # Fallback representation of document chunks
+            parsed_cols = ["chunk_index", "section", "tokens", "preview"]
+            for c in chunks:
+                parsed_rows.append({
+                    "chunk_index": c.chunk_index,
+                    "section": c.section_title or "General",
+                    "tokens": c.token_count or len(c.content.split()),
+                    "preview": c.content[:200] + "..." if len(c.content) > 200 else c.content,
+                })
+
+        return {
+            "table_name": doc.title,
+            "total_rows": len(parsed_rows),
+            "sample_count": len(parsed_rows[:limit]),
+            "columns": parsed_cols,
+            "rows": parsed_rows[:limit],
+        }
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Dataset or table '{table_name}' was not found. Available tables: {list(approved.keys())}",
+    )

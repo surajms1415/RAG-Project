@@ -106,6 +106,7 @@ def get_document_chunks(
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_200_OK)
+@router.post("/{document_id}/delete", status_code=status.HTTP_200_OK)
 def delete_document(
     document_id: str,
     db: Session = Depends(get_db),
@@ -143,6 +144,7 @@ def delete_document(
 
 
 @router.delete("", status_code=status.HTTP_200_OK)
+@router.post("/clear-all", status_code=status.HTTP_200_OK)
 def clear_all_documents(
     db: Session = Depends(get_db),
 ) -> dict:

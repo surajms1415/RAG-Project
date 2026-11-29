@@ -100,59 +100,50 @@ class SentenceTransformersProvider(BaseEmbeddingProvider):
 
 
 class GeminiEmbeddingProvider(BaseEmbeddingProvider):
-    """Generates embeddings via Google Gemini GenAI API."""
+    """Generates embeddings via Google Gemini GenAI API with graceful fallback to local models."""
 
     def __init__(self, api_key: Optional[str] = None, model: str = "models/text-embedding-004"):
-        if api_key is not None:
-            self.api_key = api_key
-        else:
-            self.api_key = settings.GEMINI_API_KEY
+        self.api_key = api_key
         self.model = model
-        if not self.api_key or self.api_key.startswith("mock_"):
-            raise LLMConfigurationError("Valid GEMINI_API_KEY is required for Gemini embedding provider.")
+        self._fallback_provider = SentenceTransformersProvider()
+
+    def _resolve_key(self) -> Optional[str]:
+        if self.api_key and not self.api_key.startswith("mock_"):
+            return self.api_key
+        from src.app.services.llm.key_manager import get_key_manager
+        km_key = get_key_manager().get_active_key()
+        if km_key:
+            return km_key
+        primary = settings.GEMINI_API_KEY
+        if primary and not primary.startswith("mock_"):
+            return primary
+        return None
 
     def embed_text(self, text: str) -> List[float]:
         if not text or not text.strip():
             raise EmbeddingError("Cannot embed empty text.")
+        active_k = self._resolve_key()
+        if not active_k:
+            return self._fallback_provider.embed_text(text)
         try:
-            from google import genai
-
-            client = genai.Client(api_key=self.api_key)
-            result = client.models.embed_content(
-                model=self.model,
-                contents=text,
-            )
-            embedding = result.embedding.values
-            norm = np.linalg.norm(embedding)
-            if norm > 0:
-                embedding = [float(x / norm) for x in embedding]
-            return embedding
+            from src.app.services.llm.gemini_client import embed_gemini_content
+            return embed_gemini_content(api_key=active_k, model=self.model, text=text)
         except Exception as e:
-            logger.error(f"Gemini embedding API call failed: {e}", exc_info=True)
-            raise EmbeddingError(f"Gemini embedding generation failed: {e}")
+            logger.warning(f"Gemini embedding API failed ({e}). Falling back to local SentenceTransformers provider.")
+            return self._fallback_provider.embed_text(text)
 
     def embed_batch(self, texts: List[str]) -> List[List[float]]:
         if not texts:
             return []
+        active_k = self._resolve_key()
+        if not active_k:
+            return self._fallback_provider.embed_batch(texts)
         try:
-            from google import genai
-
-            client = genai.Client(api_key=self.api_key)
-            result = client.models.embed_content(
-                model=self.model,
-                contents=texts,
-            )
-            embeddings = []
-            for item in result.embeddings:
-                emb = item.values
-                norm = np.linalg.norm(emb)
-                if norm > 0:
-                    emb = [float(x / norm) for x in emb]
-                embeddings.append(emb)
-            return embeddings
+            from src.app.services.llm.gemini_client import embed_gemini_content
+            return [embed_gemini_content(api_key=active_k, model=self.model, text=t) for t in texts]
         except Exception as e:
-            logger.error(f"Gemini batch embedding API call failed: {e}", exc_info=True)
-            raise EmbeddingError(f"Gemini batch embedding generation failed: {e}")
+            logger.warning(f"Gemini batch embedding failed ({e}). Falling back to local SentenceTransformers provider.")
+            return self._fallback_provider.embed_batch(texts)
 
 
 _cached_embedding_service: Optional[BaseEmbeddingProvider] = None

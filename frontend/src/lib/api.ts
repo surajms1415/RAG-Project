@@ -176,9 +176,18 @@ export async function uploadDocument(file: File): Promise<any> {
 }
 
 export async function deleteDocument(documentId: string): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}`, {
+  let res = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}`, {
     method: 'DELETE',
   });
+  if (res.status === 405 || !res.ok) {
+    // Retry with POST fallback
+    const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}/delete`, {
+      method: 'POST',
+    });
+    if (fallbackRes.ok) {
+      return fallbackRes.json();
+    }
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(parseErrorMessage(err, 'Failed to delete document'));
@@ -187,9 +196,18 @@ export async function deleteDocument(documentId: string): Promise<{ success: boo
 }
 
 export async function clearAllDocuments(): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/documents`, {
+  let res = await fetch(`${API_BASE_URL}/api/v1/documents`, {
     method: 'DELETE',
   });
+  if (res.status === 405 || !res.ok) {
+    // Retry with POST fallback
+    const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/clear-all`, {
+      method: 'POST',
+    });
+    if (fallbackRes.ok) {
+      return fallbackRes.json();
+    }
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(parseErrorMessage(err, 'Failed to clear documents'));

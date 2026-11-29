@@ -239,26 +239,14 @@ class GeminiKeyManager:
 
         start_t = time.time()
         try:
-            from google import genai
-
-            client = genai.Client(api_key=clean)
-            # Test with standard lightweight model
+            from src.app.services.llm.gemini_client import generate_gemini_content
             model_to_test = settings.GEMINI_MODEL
-            try:
-                response = client.models.generate_content(
-                    model=model_to_test,
-                    contents="Respond with the word: READY",
-                )
-            except Exception:
-                # Fallback model test
-                model_to_test = "gemini-1.5-flash"
-                response = client.models.generate_content(
-                    model=model_to_test,
-                    contents="Respond with the word: READY",
-                )
-
+            reply_text = generate_gemini_content(
+                api_key=clean,
+                model=model_to_test,
+                prompt="Respond with the word: READY",
+            )
             latency_ms = round((time.time() - start_t) * 1000, 1)
-            reply_text = (response.text or "").strip()
             return {
                 "valid": True,
                 "message": f"Verified! Model responded: '{reply_text}'",

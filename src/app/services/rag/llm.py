@@ -51,23 +51,8 @@ class GeminiLLMProvider(BaseLLMProvider):
         )
 
         def _call_gemini_with_key(k: str):
-            from google import genai
-
-            client = genai.Client(api_key=k)
-            try:
-                response = client.models.generate_content(
-                    model=self.model_name,
-                    contents=prompt,
-                )
-            except Exception as me:
-                if "not found" in str(me).lower() or "model" in str(me).lower():
-                    response = client.models.generate_content(
-                        model="gemini-1.5-flash",
-                        contents=prompt,
-                    )
-                else:
-                    raise me
-            return response.text
+            from src.app.services.llm.gemini_client import generate_gemini_content
+            return generate_gemini_content(api_key=k, model=self.model_name, prompt=prompt)
 
         try:
             if self.api_key:

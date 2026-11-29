@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Database,
   Code,
@@ -17,9 +17,11 @@ import {
   X,
   Search,
   RefreshCw,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
-import { AnalyticsResult, TablePreviewResult } from '@/types';
-import { askAnalyticsQuery, fetchTablePreview } from '@/lib/api';
+import { AnalyticsResult, TablePreviewResult, DocumentItem } from '@/types';
+import { askAnalyticsQuery, askUnifiedQuery, fetchTablePreview, fetchDocuments } from '@/lib/api';
 
 const SAMPLE_QUERIES = [
   'What are our top 3 best-selling products by total revenue?',
@@ -54,11 +56,28 @@ export function AnalyticsTab() {
   const [error, setError] = useState<string | null>(null);
   const [copiedSql, setCopiedSql] = useState(false);
 
+  // Document/Dataset Selection State
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState<string>('relational_db');
+
   // Dataset Visualizer State
   const [activePreviewTable, setActivePreviewTable] = useState<string | null>(null);
   const [tablePreviewData, setTablePreviewData] = useState<TablePreviewResult | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [previewSearch, setPreviewSearch] = useState('');
+
+  const loadDocuments = async () => {
+    try {
+      const docs = await fetchDocuments();
+      setDocuments(docs || []);
+    } catch {
+      setDocuments([]);
+    }
+  };
+
+  useEffect(() => {
+    loadDocuments();
+  }, []);
 
   const handleExecute = async (q?: string) => {
     const targetQ = q || question;
@@ -68,8 +87,28 @@ export function AnalyticsTab() {
     setError(null);
 
     try {
-      const data = await askAnalyticsQuery(targetQ);
-      setResult(data);
+      if (selectedDocId === 'relational_db') {
+        const data = await askAnalyticsQuery(targetQ);
+        setResult(data);
+      } else {
+        // Query scoped specifically to selected uploaded document / dataset
+        const unifiedRes = await askUnifiedQuery(targetQ, {
+          documentId: selectedDocId,
+          route: 'document_rag',
+        });
+        const rows = unifiedRes.data || unifiedRes.structured_data || [];
+        setResult({
+          question: targetQ,
+          explanation: unifiedRes.final_answer || unifiedRes.answer || 'Query completed.',
+          sql_query: unifiedRes.generated_sql || unifiedRes.sql_query || '-- Document Retrieval Query',
+          generated_sql: unifiedRes.generated_sql || unifiedRes.sql_query,
+          row_count: rows.length,
+          columns: rows.length > 0 ? Object.keys(rows[0]) : [],
+          rows: rows,
+          data: rows,
+          execution_time_ms: 0,
+        });
+      }
     } catch (err: any) {
       setError(err.message || 'Analytics query execution failed.');
     } finally {
@@ -124,12 +163,53 @@ export function AnalyticsTab() {
 
       {/* Query Bar & Presets */}
       <div className="glass-panel p-4 rounded-2xl border-slate-800 space-y-3">
+        {/* Dataset / Document Scope Selector & Quick Visualizer Button */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-800/80">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+              <Database className="w-3.5 h-3.5 text-cyan-400" />
+              Target Dataset:
+            </span>
+            <select
+              value={selectedDocId}
+              onChange={(e) => setSelectedDocId(e.target.value)}
+              className="bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-cyan-300 font-medium focus:outline-none focus:border-cyan-500 max-w-[320px] truncate"
+            >
+              <option value="relational_db">🏢 Core Relational DB (customers, products, orders, order_items)</option>
+              {documents.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  📄 {doc.filename || doc.title} ({doc.file_type?.toUpperCase() || 'DATASET'})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            onClick={() => {
+              if (selectedDocId === 'relational_db') {
+                handleOpenTablePreview('customers');
+              } else {
+                const found = documents.find((d) => d.id === selectedDocId);
+                handleOpenTablePreview(found?.title || found?.filename || selectedDocId);
+              }
+            }}
+            className="btn-click flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/25 transition-all shadow-md shadow-cyan-500/10"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Visualize Selected Dataset</span>
+          </button>
+        </div>
+
         <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="e.g. Which customer spent the most on Enterprise licenses?"
+            placeholder={
+              selectedDocId === 'relational_db'
+                ? 'e.g. Which customer spent the most on Enterprise licenses?'
+                : 'e.g. What genders or metrics are mentioned in this dataset?'
+            }
             className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500/50"
           />
           <button
@@ -296,19 +376,25 @@ export function AnalyticsTab() {
       {/* Dataset Visualizer Section */}
       <div className="border border-slate-800 rounded-2xl p-4 glass-panel space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-            <Database className="w-3.5 h-3.5 text-cyan-400" />
-            Relational Dataset Visualizer
-          </h3>
-          <span className="text-xs text-slate-400">
-            Click any table to inspect live records
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+              <Database className="w-3.5 h-3.5 text-cyan-400" />
+              Dataset & Relational Visualizer
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Click any database table or uploaded dataset to inspect live columns and records.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-cyan-400 bg-cyan-500/10 px-2.5 py-1 rounded-full border border-cyan-500/20">
+            {APPROVED_TABLES.length + documents.length} Datasets Available
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Core Relational Tables */}
           {APPROVED_TABLES.map((t, idx) => (
             <div
-              key={idx}
+              key={`core-${idx}`}
               onClick={() => handleOpenTablePreview(t.name)}
               className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800/80 hover:border-cyan-500/40 hover:bg-slate-850/60 transition-all cursor-pointer group"
             >
@@ -316,15 +402,40 @@ export function AnalyticsTab() {
                 <span className="font-mono text-xs font-bold text-cyan-300 group-hover:text-cyan-200">
                   {t.name}
                 </span>
-                <span className="p-1 rounded-md bg-slate-800 text-slate-400 group-hover:text-cyan-400 transition-colors">
-                  <Eye className="w-3 h-3" />
+                <span className="text-[9px] px-1.5 py-0.5 rounded font-mono bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                  SQL
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">
                 {t.desc}
               </p>
               <div className="mt-2 text-[10px] text-cyan-400/80 flex items-center gap-1 font-medium">
-                <span>View Dataset</span>
+                <span>Inspect Table</span>
+                <span>→</span>
+              </div>
+            </div>
+          ))}
+
+          {/* Uploaded Datasets (e.g. CSVs, tabular documents) */}
+          {documents.map((d) => (
+            <div
+              key={`doc-${d.id}`}
+              onClick={() => handleOpenTablePreview(d.title || d.filename || d.id)}
+              className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800/80 hover:border-indigo-500/40 hover:bg-slate-850/60 transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs font-bold text-indigo-300 group-hover:text-indigo-200 truncate max-w-[130px]">
+                  {d.filename || d.title}
+                </span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase">
+                  {d.file_type || 'CSV'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">
+                {d.chunk_count || 0} chunks embedded • {d.file_type?.toUpperCase() || 'DATASET'}
+              </p>
+              <div className="mt-2 text-[10px] text-indigo-400/80 flex items-center gap-1 font-medium">
+                <span>Inspect Dataset</span>
                 <span>→</span>
               </div>
             </div>
@@ -365,7 +476,7 @@ export function AnalyticsTab() {
 
             {/* Table Tabs Toolbar */}
             <div className="px-6 py-2.5 bg-slate-950/40 border-b border-slate-800 flex items-center justify-between gap-4 flex-wrap">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {APPROVED_TABLES.map((t) => (
                   <button
                     key={t.name}
@@ -379,6 +490,22 @@ export function AnalyticsTab() {
                     {t.name}
                   </button>
                 ))}
+                {documents.map((d) => {
+                  const docKey = d.title || d.filename || d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      onClick={() => handleOpenTablePreview(docKey)}
+                      className={`btn-click px-3 py-1 rounded-lg text-xs font-medium font-mono border transition-all truncate max-w-[140px] ${
+                        activePreviewTable === docKey
+                          ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {d.filename || d.title}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="relative w-64">

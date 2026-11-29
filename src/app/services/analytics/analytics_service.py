@@ -98,25 +98,14 @@ class BusinessAnalyticsService:
             return self._generate_mock_sql(question)
 
         def _call_text2sql(k: str):
-            from google import genai
-            client = genai.Client(api_key=k)
+            from src.app.services.llm.gemini_client import generate_gemini_content
             prompt = (
                 f"{SQL_GENERATION_SYSTEM_PROMPT}\n\n"
                 f"{schema_context}\n\n"
                 f"QUESTION: {question}\n\n"
                 f"SQL QUERY:"
             )
-            try:
-                response = client.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents=prompt,
-                )
-            except Exception:
-                response = client.models.generate_content(
-                    model="gemini-1.5-flash",
-                    contents=prompt,
-                )
-            return response.text.strip()
+            return generate_gemini_content(api_key=k, model=settings.GEMINI_MODEL, prompt=prompt)
 
         try:
             return km.execute_with_failover(_call_text2sql)
@@ -203,9 +192,7 @@ class BusinessAnalyticsService:
 
         # If live LLM is configured, request brief executive insight with rotation failover
         def _call_explanation(k: str):
-            from google import genai
-
-            client = genai.Client(api_key=k)
+            from src.app.services.llm.gemini_client import generate_gemini_content
             prompt = (
                 f"{EXPLANATION_SYSTEM_PROMPT}\n\n"
                 f"QUESTION: {question}\n"
@@ -214,17 +201,7 @@ class BusinessAnalyticsService:
                 f"SUMMARY METRICS: {summary}\n\n"
                 f"EXECUTIVE EXPLANATION:"
             )
-            try:
-                response = client.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents=prompt,
-                )
-            except Exception:
-                response = client.models.generate_content(
-                    model="gemini-1.5-flash",
-                    contents=prompt,
-                )
-            return response.text.strip()
+            return generate_gemini_content(api_key=k, model=settings.GEMINI_MODEL, prompt=prompt)
 
         try:
             return km.execute_with_failover(_call_explanation)
