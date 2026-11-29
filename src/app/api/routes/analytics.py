@@ -72,9 +72,23 @@ def preview_table_dataset(
         }
 
     # 2. Check if target is an uploaded document / CSV dataset
+    import os
+    import csv
+    import io
+    from sqlalchemy import func
     from src.app.models.document import Document, Chunk
+
+    target_clean = clean_target.strip()
+    target_lower = target_clean.lower()
+    target_base = os.path.splitext(target_lower)[0]
+
     doc = db.query(Document).filter(
-        (Document.id == clean_target) | (Document.title == clean_target)
+        (Document.id == target_clean)
+        | (Document.title == target_clean)
+        | (func.lower(Document.title) == target_lower)
+        | (func.lower(Document.title) == target_base)
+        | (func.lower(Document.title) == f"{target_base}.csv")
+        | (func.lower(Document.title).like(f"%{target_base}%"))
     ).first()
 
     if doc:
@@ -88,21 +102,38 @@ def preview_table_dataset(
         parsed_cols = []
         parsed_rows = []
 
-        # Extract markdown table rows if present (e.g. from CSV or table parsers)
+        # Strategy A: Extract markdown table rows if present
         for c in chunks:
             lines = [l.strip() for l in c.content.split("\n") if l.strip()]
             for line in lines:
                 if line.startswith("|") and line.endswith("|"):
                     parts = [p.strip() for p in line.split("|")[1:-1]]
-                    if all(p == "---" or set(p) == {"-"} for p in parts):
+                    # Skip markdown divider row like |---|---| or |:---|---:|
+                    if all(p.replace("-", "").replace(":", "").strip() == "" for p in parts if p):
                         continue
                     if not parsed_cols:
                         parsed_cols = parts
+                    elif parts == parsed_cols:
+                        continue  # Skip repeated header row
                     elif len(parts) == len(parsed_cols):
                         parsed_rows.append(dict(zip(parsed_cols, parts)))
 
+        # Strategy B: If no markdown table found, check if chunk lines are comma/tab separated
         if not parsed_cols and chunks:
-            # Fallback representation of document chunks
+            try:
+                all_text = "\n".join(c.content for c in chunks[:5])
+                csv_reader = csv.reader(io.StringIO(all_text))
+                raw_lines = [r for r in csv_reader if len(r) > 1]
+                if len(raw_lines) > 1:
+                    parsed_cols = [str(col).strip() for col in raw_lines[0]]
+                    for row_parts in raw_lines[1:]:
+                        if len(row_parts) == len(parsed_cols):
+                            parsed_rows.append(dict(zip(parsed_cols, [str(v).strip() for v in row_parts])))
+            except Exception:
+                pass
+
+        # Strategy C: Chunk breakdown preview fallback
+        if not parsed_cols and chunks:
             parsed_cols = ["chunk_index", "section", "tokens", "preview"]
             for c in chunks:
                 parsed_rows.append({
@@ -122,5 +153,5 @@ def preview_table_dataset(
 
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail=f"Dataset or table '{table_name}' was not found. Available tables: {list(approved.keys())}",
+        detail=f"Dataset or table '{table_name}' was not found. Available tables: {approved}",
     )

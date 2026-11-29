@@ -95,6 +95,7 @@ export function DocumentsTab() {
     setDeletingId(docId);
     try {
       const res = await deleteDocument(docId);
+      setDocuments((prev) => prev.filter((d) => d.id !== docId));
       setUploadStatus({
         type: 'success',
         message: res.message || `Document "${docTitle}" deleted successfully.`,

@@ -106,24 +106,37 @@ def get_document_chunks(
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_200_OK)
+@router.delete("/{document_id}/", status_code=status.HTTP_200_OK)
 @router.post("/{document_id}/delete", status_code=status.HTTP_200_OK)
+@router.post("/{document_id}/delete/", status_code=status.HTTP_200_OK)
+@router.post("/delete/{document_id}", status_code=status.HTTP_200_OK)
+@router.post("/delete/{document_id}/", status_code=status.HTTP_200_OK)
 def delete_document(
     document_id: str,
     db: Session = Depends(get_db),
 ) -> dict:
     """Deletes a document, its extracted chunks, version records, and vector embeddings."""
-    doc = db.query(Document).filter(Document.id == document_id).first()
+    clean_id = document_id.strip()
+    doc = db.query(Document).filter(
+        (Document.id == clean_id)
+        | (Document.title == clean_id)
+        | (Document.id.startswith(clean_id))
+    ).first()
     if not doc:
-        raise DocumentNotFoundError(document_id)
+        # Check case-insensitive title match
+        doc = db.query(Document).filter(Document.title.ilike(f"%{clean_id}%")).first()
+    if not doc:
+        raise DocumentNotFoundError(clean_id)
 
+    actual_id = doc.id
     title = doc.title or "Untitled Document"
 
     # 1. Delete DB chunks
-    db.query(Chunk).filter(Chunk.document_id == document_id).delete(synchronize_session=False)
+    db.query(Chunk).filter(Chunk.document_id == actual_id).delete(synchronize_session=False)
 
     # 2. Delete version records and jobs
-    db.query(DocumentVersion).filter(DocumentVersion.document_id == document_id).delete(synchronize_session=False)
-    db.query(IngestionJob).filter(IngestionJob.document_id == document_id).delete(synchronize_session=False)
+    db.query(DocumentVersion).filter(DocumentVersion.document_id == actual_id).delete(synchronize_session=False)
+    db.query(IngestionJob).filter(IngestionJob.document_id == actual_id).delete(synchronize_session=False)
 
     # 3. Delete document
     db.delete(doc)
@@ -132,19 +145,21 @@ def delete_document(
     # 4. Remove vector embeddings from ChromaDB
     try:
         chroma = get_chroma_store()
-        chroma.delete_document(document_id)
+        chroma.delete_document(actual_id)
     except Exception as e:
-        pass
+        logger.warning(f"Could not purge Chroma collection for doc {actual_id}: {e}")
 
     return {
         "success": True,
         "message": f"Document '{title}' and all associated vector embeddings have been removed.",
-        "document_id": document_id,
+        "document_id": actual_id,
     }
 
 
 @router.delete("", status_code=status.HTTP_200_OK)
+@router.delete("/", status_code=status.HTTP_200_OK)
 @router.post("/clear-all", status_code=status.HTTP_200_OK)
+@router.post("/clear-all/", status_code=status.HTTP_200_OK)
 def clear_all_documents(
     db: Session = Depends(get_db),
 ) -> dict:
@@ -196,8 +211,15 @@ async def webhook_ingest_document(
             async with httpx.AsyncClient(timeout=30.0, follow_redirects=True, headers=req_headers) as client:
                 res = await client.get(payload.file_url)
                 if res.status_code != 200:
+                    if res.status_code in (401, 403):
+                        err_msg = (
+                            f"Target website blocked automated download (HTTP {res.status_code} Access Denied). "
+                            "Tip: Save the webpage as .html (Ctrl+S) or .pdf in your browser and upload it directly in the Documents tab."
+                        )
+                    else:
+                        err_msg = f"Failed to download file from URL (HTTP status {res.status_code})"
                     raise FileValidationError(
-                        f"Failed to download file from URL (status {res.status_code})",
+                        err_msg,
                         details={"url": payload.file_url, "status_code": res.status_code},
                     )
                 file_bytes = res.content

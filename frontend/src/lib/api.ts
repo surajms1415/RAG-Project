@@ -176,43 +176,53 @@ export async function uploadDocument(file: File): Promise<any> {
 }
 
 export async function deleteDocument(documentId: string): Promise<{ success: boolean; message: string }> {
-  let res = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}`, {
-    method: 'DELETE',
-  });
-  if (res.status === 405 || !res.ok) {
-    // Retry with POST fallback
-    const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}/delete`, {
+  const encId = encodeURIComponent(documentId);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/documents/${encId}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      return await res.json().catch(() => ({ success: true, message: 'Document deleted.' }));
+    }
+  } catch {}
+
+  try {
+    const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/${encId}/delete`, {
       method: 'POST',
     });
     if (fallbackRes.ok) {
-      return fallbackRes.json();
+      return await fallbackRes.json().catch(() => ({ success: true, message: 'Document deleted.' }));
     }
+  } catch {}
+
+  const lastRes = await fetch(`${API_BASE_URL}/api/v1/documents/delete/${encId}`, {
+    method: 'POST',
+  });
+  if (lastRes.ok) {
+    return await lastRes.json().catch(() => ({ success: true, message: 'Document deleted.' }));
   }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(parseErrorMessage(err, 'Failed to delete document'));
-  }
-  return res.json();
+  const err = await lastRes.json().catch(() => ({}));
+  throw new Error(parseErrorMessage(err, 'Failed to delete document'));
 }
 
 export async function clearAllDocuments(): Promise<{ success: boolean; message: string }> {
-  let res = await fetch(`${API_BASE_URL}/api/v1/documents`, {
-    method: 'DELETE',
-  });
-  if (res.status === 405 || !res.ok) {
-    // Retry with POST fallback
-    const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/clear-all`, {
-      method: 'POST',
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/documents`, {
+      method: 'DELETE',
     });
-    if (fallbackRes.ok) {
-      return fallbackRes.json();
+    if (res.ok) {
+      return await res.json().catch(() => ({ success: true, message: 'All documents cleared.' }));
     }
+  } catch {}
+
+  const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/clear-all`, {
+    method: 'POST',
+  });
+  if (fallbackRes.ok) {
+    return await fallbackRes.json().catch(() => ({ success: true, message: 'All documents cleared.' }));
   }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(parseErrorMessage(err, 'Failed to clear documents'));
-  }
-  return res.json();
+  const err = await fallbackRes.json().catch(() => ({}));
+  throw new Error(parseErrorMessage(err, 'Failed to clear documents'));
 }
 
 export async function fetchDocumentChunks(documentId: string): Promise<ChunkItem[]> {
