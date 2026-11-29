@@ -3,10 +3,25 @@ import {
   AnalyticsResult,
   DocumentItem,
   SystemHealth,
+  ChunkItem,
+  TablePreviewResult,
+  KeysStatusResponse,
+  KeyTestResult,
 } from '@/types';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
+function parseErrorMessage(errData: any, fallback: string): string {
+  if (!errData) return fallback;
+  if (errData.error?.message) return errData.error.message;
+  if (errData.detail) {
+    if (typeof errData.detail === 'string') return errData.detail;
+    if (Array.isArray(errData.detail) && errData.detail[0]?.msg) return errData.detail[0].msg;
+  }
+  if (errData.message) return errData.message;
+  return fallback;
+}
 
 export async function fetchHealth(): Promise<SystemHealth> {
   try {
@@ -31,21 +46,33 @@ export async function fetchHealth(): Promise<SystemHealth> {
 
 export async function askUnifiedQuery(
   question: string,
-  routeOverride?: string | null
+  options?: {
+    route?: string | null;
+    documentId?: string | null;
+    documentIds?: string[] | null;
+  }
 ): Promise<OrchestrationResponse> {
+  const payload: Record<string, any> = { question };
+  if (options?.route) {
+    payload.route = options.route;
+    payload.route_override = options.route;
+  }
+  if (options?.documentId) {
+    payload.document_id = options.documentId;
+  }
+  if (options?.documentIds && options.documentIds.length > 0) {
+    payload.document_ids = options.documentIds;
+  }
+
   const res = await fetch(`${API_BASE_URL}/api/v1/query`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      question,
-      route: routeOverride || null,
-      route_override: routeOverride || null,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || err.message || 'Unified query execution failed');
+    throw new Error(parseErrorMessage(err, 'Unified query execution failed'));
   }
 
   const data = await res.json();
@@ -99,7 +126,7 @@ export async function askAnalyticsQuery(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || err.message || 'Analytics query failed');
+    throw new Error(parseErrorMessage(err, 'Analytics query failed'));
   }
 
   const data = await res.json();
@@ -142,10 +169,55 @@ export async function uploadDocument(file: File): Promise<any> {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || err.message || 'File upload failed');
+    throw new Error(parseErrorMessage(err, 'File upload failed'));
   }
 
   return res.json();
+}
+
+export async function deleteDocument(documentId: string): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(parseErrorMessage(err, 'Failed to delete document'));
+  }
+  return res.json();
+}
+
+export async function clearAllDocuments(): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/documents`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(parseErrorMessage(err, 'Failed to clear documents'));
+  }
+  return res.json();
+}
+
+export async function fetchDocumentChunks(documentId: string): Promise<ChunkItem[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}/chunks?limit=100`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    return await res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchTablePreview(tableName: string, limit: number = 25): Promise<TablePreviewResult> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/analytics/preview/${encodeURIComponent(tableName)}?limit=${limit}`, {
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(parseErrorMessage(err, `Failed to fetch preview for table '${tableName}'`));
+  }
+  return await res.json();
 }
 
 export async function triggerWebhookIngestion(payload: {
@@ -162,8 +234,57 @@ export async function triggerWebhookIngestion(payload: {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || err.message || 'Webhook ingestion failed');
+    throw new Error(parseErrorMessage(err, 'Webhook ingestion failed'));
   }
 
   return res.json();
+}
+
+export async function fetchApiKeys(): Promise<KeysStatusResponse> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/settings/keys`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return { keys: [], total_keys: 0, has_active_key: false };
+    return await res.json();
+  } catch {
+    return { keys: [], total_keys: 0, has_active_key: false };
+  }
+}
+
+export async function addApiKey(key: string): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/settings/keys`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(parseErrorMessage(err, 'Failed to add API key'));
+  }
+  return await res.json();
+}
+
+export async function removeApiKey(index: number): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/settings/keys/${index}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(parseErrorMessage(err, 'Failed to remove API key'));
+  }
+  return await res.json();
+}
+
+export async function testApiKey(key: string): Promise<KeyTestResult> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/settings/keys/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(parseErrorMessage(err, 'API key test failed'));
+  }
+  return await res.json();
 }

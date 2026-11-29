@@ -89,6 +89,7 @@ class OrchestratorService:
         question: str,
         preferred_route: Optional[QueryRoute] = None,
         document_id: Optional[str] = None,
+        document_ids: Optional[List[str]] = None,
         max_rows: int = 50,
     ) -> UnifiedQueryResponse:
         route = preferred_route or classify_query_intent(question)
@@ -121,7 +122,11 @@ class OrchestratorService:
             )
 
         elif route == QueryRoute.DOCUMENT_RAG:
-            rag_res = self.rag_service.answer_question(question=question, document_id=document_id)
+            rag_res = self.rag_service.answer_question(
+                question=question,
+                document_id=document_id,
+                document_ids=document_ids,
+            )
             rag_dict = {
                 "question": question,
                 "answer": rag_res.answer,
@@ -138,7 +143,11 @@ class OrchestratorService:
             )
 
         else:  # COMBINED
-            rag_res = self.rag_service.answer_question(question=question, document_id=document_id)
+            rag_res = self.rag_service.answer_question(
+                question=question,
+                document_id=document_id,
+                document_ids=document_ids,
+            )
             analytics_res = self.analytics_service.query(question=question, max_rows=max_rows)
 
             combined_answer = (

@@ -7,6 +7,7 @@ class QueryRequest(BaseModel):
 
     question: str = Field(..., min_length=2, description="User query or inquiry to ask the knowledge base.")
     document_id: Optional[str] = Field(default=None, description="Optional document ID to restrict search scope.")
+    document_ids: Optional[List[str]] = Field(default=None, description="Optional list of document IDs to restrict search scope.")
     top_k: Optional[int] = Field(default=None, ge=1, le=20, description="Max number of chunks to retrieve.")
     conversation_id: Optional[str] = Field(default=None, description="Optional conversation session ID to persist message history.")
 

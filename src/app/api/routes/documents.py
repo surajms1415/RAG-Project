@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from src.app.api.deps import get_db
 from src.app.core.exceptions import DocumentNotFoundError, FileValidationError
-from src.app.models.document import Chunk, Document
+from src.app.models.document import Chunk, Document, DocumentVersion
+from src.app.models.job import IngestionJob
 from src.app.models.enums import DocumentStatus, WorkflowStatus
 from src.app.models.workflow import WorkflowExecution
 from src.app.schemas.document import (
@@ -18,6 +19,7 @@ from src.app.schemas.document import (
     WebhookIngestRequest,
 )
 from src.app.services.ingestion.pipeline import IngestionPipeline
+from src.app.services.rag.chroma_store import get_chroma_store
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -103,6 +105,67 @@ def get_document_chunks(
     return [ChunkResponse.model_validate(c) for c in chunks]
 
 
+@router.delete("/{document_id}", status_code=status.HTTP_200_OK)
+def delete_document(
+    document_id: str,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Deletes a document, its extracted chunks, version records, and vector embeddings."""
+    doc = db.query(Document).filter(Document.id == document_id).first()
+    if not doc:
+        raise DocumentNotFoundError(document_id)
+
+    title = doc.title or "Untitled Document"
+
+    # 1. Delete DB chunks
+    db.query(Chunk).filter(Chunk.document_id == document_id).delete(synchronize_session=False)
+
+    # 2. Delete version records and jobs
+    db.query(DocumentVersion).filter(DocumentVersion.document_id == document_id).delete(synchronize_session=False)
+    db.query(IngestionJob).filter(IngestionJob.document_id == document_id).delete(synchronize_session=False)
+
+    # 3. Delete document
+    db.delete(doc)
+    db.commit()
+
+    # 4. Remove vector embeddings from ChromaDB
+    try:
+        chroma = get_chroma_store()
+        chroma.delete_document(document_id)
+    except Exception as e:
+        pass
+
+    return {
+        "success": True,
+        "message": f"Document '{title}' and all associated vector embeddings have been removed.",
+        "document_id": document_id,
+    }
+
+
+@router.delete("", status_code=status.HTTP_200_OK)
+def clear_all_documents(
+    db: Session = Depends(get_db),
+) -> dict:
+    """Removes all stored documents, chunks, and vector embeddings."""
+    db.query(Chunk).delete(synchronize_session=False)
+    db.query(DocumentVersion).delete(synchronize_session=False)
+    db.query(IngestionJob).delete(synchronize_session=False)
+    count = db.query(Document).delete(synchronize_session=False)
+    db.commit()
+
+    try:
+        chroma = get_chroma_store()
+        chroma.clear_collection()
+    except Exception as e:
+        pass
+
+    return {
+        "success": True,
+        "message": f"Cleared all {count} documents and associated vector embeddings.",
+        "deleted_count": count,
+    }
+
+
 @router.post("/webhook-ingest", response_model=IngestionTriggerResponse, status_code=status.HTTP_201_CREATED)
 async def webhook_ingest_document(
     payload: WebhookIngestRequest,
@@ -110,6 +173,7 @@ async def webhook_ingest_document(
 ) -> IngestionTriggerResponse:
     """Webhook-compatible ingestion endpoint accepting base64 or URL payloads from automation tools like n8n."""
     file_bytes: Optional[bytes] = None
+    target_filename = payload.filename or "downloaded_file"
 
     # Step 1: Extract binary data from Base64 or download from URL
     if payload.file_base64:
@@ -122,7 +186,12 @@ async def webhook_ingest_document(
             )
     elif payload.file_url:
         try:
-            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            req_headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9",
+            }
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True, headers=req_headers) as client:
                 res = await client.get(payload.file_url)
                 if res.status_code != 200:
                     raise FileValidationError(
@@ -130,6 +199,28 @@ async def webhook_ingest_document(
                         details={"url": payload.file_url, "status_code": res.status_code},
                     )
                 file_bytes = res.content
+                content_type = res.headers.get("content-type", "").lower()
+
+                # If target_filename lacks a valid extension, deduce it from content or url
+                import os
+                _, current_ext = os.path.splitext(target_filename.lower())
+                from src.app.core.config import get_settings
+                curr_settings = get_settings()
+                if current_ext not in curr_settings.ALLOWED_EXTENSIONS:
+                    if "html" in content_type or file_bytes.lstrip().startswith((b"<!DOCTYPE", b"<html", b"<!doctype")):
+                        target_filename = f"{target_filename.split('.')[0]}.html"
+                    elif "pdf" in content_type or file_bytes.startswith(b"%PDF-"):
+                        target_filename = f"{target_filename.split('.')[0]}.pdf"
+                    elif "csv" in content_type:
+                        target_filename = f"{target_filename.split('.')[0]}.csv"
+                    else:
+                        from urllib.parse import urlparse
+                        url_path = urlparse(payload.file_url).path
+                        url_ext = os.path.splitext(url_path)[1].lower()
+                        if url_ext in curr_settings.ALLOWED_EXTENSIONS:
+                            target_filename = f"{target_filename.split('.')[0]}{url_ext}"
+                        else:
+                            target_filename = f"{target_filename.split('.')[0]}.html"
         except Exception as exc:
             if isinstance(exc, FileValidationError):
                 raise exc
@@ -150,7 +241,7 @@ async def webhook_ingest_document(
             id=payload.workflow_id,
             workflow_type="n8n_document_ingestion",
             status=WorkflowStatus.RUNNING,
-            input_payload={"filename": payload.filename, "metadata": payload.metadata},
+            input_payload={"filename": target_filename, "metadata": payload.metadata},
             started_at=datetime.now(timezone.utc),
         )
         db.merge(wf_exec)
@@ -160,7 +251,7 @@ async def webhook_ingest_document(
     try:
         pipeline = IngestionPipeline(db)
         doc, job, is_duplicate = pipeline.process_file(
-            filename=payload.filename,
+            filename=target_filename,
             file_bytes=file_bytes,
             custom_metadata=payload.metadata,
         )

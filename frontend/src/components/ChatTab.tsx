@@ -15,12 +15,11 @@ import {
   Check,
   Code,
   Clock,
-  ShieldCheck,
-  AlertCircle,
-  HelpCircle,
+  Filter,
+  CheckCircle,
 } from 'lucide-react';
-import { ChatMessage, RouteType } from '@/types';
-import { askUnifiedQuery } from '@/lib/api';
+import { ChatMessage, RouteType, DocumentItem } from '@/types';
+import { askUnifiedQuery, fetchDocuments } from '@/lib/api';
 
 const QUICK_PROMPTS = [
   {
@@ -68,7 +67,16 @@ export function ChatTab() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
 
+  // Document Scope Filtering State
+  const [availableDocs, setAvailableDocs] = useState<DocumentItem[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState<string>('all');
+
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // Load documents for document chooser
+    fetchDocuments().then((docs) => setAvailableDocs(docs));
+  }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -88,6 +96,9 @@ export function ChatTab() {
     const q = questionText || input.trim();
     if (!q || isLoading) return;
 
+    const scopedDoc = availableDocs.find((d) => d.id === selectedDocId);
+    const scopeLabel = scopedDoc ? (scopedDoc.filename || scopedDoc.title) : undefined;
+
     const userMessage: ChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
@@ -100,7 +111,9 @@ export function ChatTab() {
     setIsLoading(true);
 
     try {
-      const response = await askUnifiedQuery(q);
+      const response = await askUnifiedQuery(q, {
+        documentId: selectedDocId !== 'all' ? selectedDocId : undefined,
+      });
 
       const assistantMessage: ChatMessage = {
         id: `assistant-${Date.now()}`,
@@ -154,10 +167,12 @@ export function ChatTab() {
     );
   };
 
+  const selectedDocObj = availableDocs.find((d) => d.id === selectedDocId);
+
   return (
     <div className="flex flex-col h-[calc(100vh-4rem)] max-w-6xl mx-auto px-4 py-4 sm:px-6">
       {/* Quick Prompts Bar */}
-      <div className="mb-4">
+      <div className="mb-3">
         <p className="text-xs text-slate-400 mb-2 flex items-center gap-1.5 font-medium">
           <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
           Recommended Queries
@@ -177,6 +192,50 @@ export function ChatTab() {
           ))}
         </div>
       </div>
+
+      {/* Target Document & Dataset Scope Selector */}
+      {availableDocs.length > 0 && (
+        <div className="mb-3 px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-3 text-xs flex-wrap">
+          <div className="flex items-center gap-2 text-slate-400 shrink-0">
+            <Filter className="w-3.5 h-3.5 text-indigo-400" />
+            <span className="font-semibold text-slate-300">Retrieval Scope:</span>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto py-1 max-w-full">
+            <button
+              onClick={() => setSelectedDocId('all')}
+              className={`btn-click px-2.5 py-1 rounded-lg text-xs font-medium transition-all shrink-0 flex items-center gap-1.5 border ${
+                selectedDocId === 'all'
+                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm shadow-indigo-500/30'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              <CheckCircle className={`w-3 h-3 ${selectedDocId === 'all' ? 'opacity-100' : 'opacity-0'}`} />
+              All Documents ({availableDocs.length})
+            </button>
+
+            {availableDocs.map((doc) => {
+              const name = doc.filename || doc.title || 'Document';
+              const isSelected = selectedDocId === doc.id;
+              return (
+                <button
+                  key={doc.id}
+                  onClick={() => setSelectedDocId(doc.id)}
+                  className={`btn-click px-2.5 py-1 rounded-lg text-xs font-medium transition-all shrink-0 flex items-center gap-1.5 border truncate max-w-[200px] ${
+                    isSelected
+                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm shadow-emerald-500/30'
+                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+                  }`}
+                  title={name}
+                >
+                  <FileText className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Messages Scroll Area */}
       <div className="flex-1 overflow-y-auto space-y-4 pr-1 mb-4">
@@ -380,7 +439,9 @@ export function ChatTab() {
               <span className="h-2 w-2 rounded-full bg-indigo-400 animate-bounce [animation-delay:0.2s]" />
               <span className="h-2 w-2 rounded-full bg-cyan-400 animate-bounce [animation-delay:0.4s]" />
               <span className="text-xs text-slate-400 ml-2 font-medium">
-                Analyzing question & retrieving evidence...
+                {selectedDocObj
+                  ? `Analyzing question in "${selectedDocObj.filename || selectedDocObj.title}"...`
+                  : 'Analyzing question across all indexed documents & database...'}
               </span>
             </div>
           </div>
@@ -401,7 +462,11 @@ export function ChatTab() {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask a question across documents and relational data..."
+          placeholder={
+            selectedDocObj
+              ? `Ask question strictly within "${selectedDocObj.filename || selectedDocObj.title}"...`
+              : 'Ask a question across all documents and relational data...'
+          }
           disabled={isLoading}
           className="flex-1 bg-transparent px-4 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none disabled:opacity-50"
         />

@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.app.api.deps import get_db
@@ -39,3 +40,36 @@ def get_analytics_schema() -> SchemaOverviewResponse:
         approved_tables=get_approved_tables(),
         schema_documentation=SCHEMA_DOCUMENTATION.strip(),
     )
+
+
+@router.get("/preview/{table_name}", status_code=status.HTTP_200_OK)
+def preview_table_dataset(
+    table_name: str,
+    limit: int = Query(25, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Visualizes live sample data for an approved relational analytics table."""
+    approved = get_approved_tables()
+    if table_name.lower() not in approved:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Table '{table_name}' is not in approved analytics whitelist ({list(approved.keys())})",
+        )
+
+    # Safely select rows from approved table name
+    sql = text(f"SELECT * FROM {table_name.lower()} LIMIT :limit")
+    res = db.execute(sql, {"limit": limit})
+    rows = [dict(row._mapping) for row in res.fetchall()]
+    columns = list(rows[0].keys()) if rows else []
+
+    # Get total count
+    count_sql = text(f"SELECT COUNT(*) FROM {table_name.lower()}")
+    total_count = db.execute(count_sql).scalar() or 0
+
+    return {
+        "table_name": table_name.lower(),
+        "total_rows": total_count,
+        "sample_count": len(rows),
+        "columns": columns,
+        "rows": rows,
+    }

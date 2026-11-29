@@ -18,4 +18,7 @@ frontend/node_modules/
 .next/
 frontend/.next/
 *.log
+.api_keys_store.json
+.chroma_db/
+chroma_storage/
 

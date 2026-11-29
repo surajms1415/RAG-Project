@@ -43,8 +43,9 @@ def retrieve_relevant_chunks(
     top_k: Optional[int] = None,
     similarity_threshold: Optional[float] = None,
     document_id: Optional[str] = None,
+    document_ids: Optional[List[str]] = None,
 ) -> List[SimilaritySearchResult]:
-    """Performs semantic similarity search against stored chunk embeddings."""
+    """Performs semantic similarity search against stored chunk embeddings, with optional single/multi-document scoping."""
     k = top_k or settings.RAG_TOP_K
     threshold = similarity_threshold if similarity_threshold is not None else settings.RAG_SIMILARITY_THRESHOLD
 
@@ -57,7 +58,9 @@ def retrieve_relevant_chunks(
 
     # 2. Query stored chunks from database
     chunk_query = db.query(Chunk, Document.title).join(Document, Chunk.document_id == Document.id)
-    if document_id:
+    if document_ids:
+        chunk_query = chunk_query.filter(Chunk.document_id.in_(document_ids))
+    elif document_id:
         chunk_query = chunk_query.filter(Chunk.document_id == document_id)
 
     db_results = chunk_query.all()

@@ -47,9 +47,51 @@ class QAService:
         question: str,
         top_k: Optional[int] = None,
         document_id: Optional[str] = None,
+        document_ids: Optional[List[str]] = None,
         conversation_id: Optional[str] = None,
     ) -> QAResult:
-        logger.info(f"Processing question: '{question}' (doc_filter: {document_id})")
+        logger.info(f"Processing question: '{question}' (doc_filter: {document_id}, doc_ids_filter: {document_ids})")
+
+        # 0. Check if user is asking for the list/inventory of uploaded documents
+        q_clean = question.lower().strip(" ?.")
+        meta_doc_queries = [
+            "which are the documents uploaded",
+            "what documents are uploaded",
+            "which documents are uploaded",
+            "list documents",
+            "list uploaded documents",
+            "show documents",
+            "what files are uploaded",
+            "which files are uploaded",
+            "what documents do you have",
+        ]
+        if any(mq in q_clean for mq in meta_doc_queries) or ("document" in q_clean and any(w in q_clean for w in ["uploaded", "available", "list", "show", "inventory"])):
+            from src.app.models.document import Document
+            uploaded_docs = self.db.query(Document).order_by(Document.created_at.desc()).all()
+            if not uploaded_docs:
+                doc_list_ans = (
+                    "There are currently no documents uploaded in the knowledge base. "
+                    "You can upload PDF, DOCX, PPTX, CSV, HTML files or paste web links in the **Documents** or **n8n Hub** tab."
+                )
+            else:
+                doc_lines = [
+                    f"- **{d.title}** ({d.file_type.value.upper() if hasattr(d.file_type, 'value') else d.file_type}, {round((d.file_size_bytes or 0)/1024, 1)} KB)"
+                    for d in uploaded_docs
+                ]
+                doc_list_ans = (
+                    f"The following **{len(uploaded_docs)}** document(s) are currently uploaded in the system:\n\n"
+                    + "\n".join(doc_lines)
+                )
+
+            result = QAResult(
+                question=question,
+                answer=doc_list_ans,
+                citations=[],
+                has_sufficient_evidence=True,
+                retrieved_chunks_count=0,
+            )
+            self._save_conversation_turn(conversation_id, question, result)
+            return result
 
         # 1. Similarity search retrieval
         retrieved_chunks = retrieve_relevant_chunks(
@@ -57,6 +99,7 @@ class QAService:
             query=question,
             top_k=top_k,
             document_id=document_id,
+            document_ids=document_ids,
         )
 
         # 2. Honest fallback if no relevant evidence is found

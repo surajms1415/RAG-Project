@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -23,7 +23,8 @@ class UnifiedQueryRequest(BaseModel):
         default=None,
         description="Alias for route.",
     )
-    document_id: Optional[str] = Field(default=None, description="Optional document filter for RAG.")
+    document_id: Optional[str] = Field(default=None, description="Optional single document filter for RAG.")
+    document_ids: Optional[List[str]] = Field(default=None, description="Optional multiple document filters for RAG.")
     max_rows: Optional[int] = Field(default=50, ge=1, le=500, description="Max rows for analytics queries.")
 
 
@@ -38,6 +39,7 @@ def unified_query(
         question=payload.question,
         preferred_route=payload.route or payload.route_override,
         document_id=payload.document_id,
+        document_ids=payload.document_ids,
         max_rows=payload.max_rows or 50,
     )
     return result

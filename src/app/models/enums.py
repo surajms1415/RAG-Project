@@ -13,6 +13,7 @@ class FileType(str, Enum):
     DOCX = "docx"
     PPTX = "pptx"
     CSV = "csv"
+    HTML = "html"
 
 
 class JobStatus(str, Enum):

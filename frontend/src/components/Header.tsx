@@ -1,16 +1,24 @@
 'use client';
 
 import React from 'react';
-import { Sparkles, Activity, FileText, Database, MessageSquare, Zap } from 'lucide-react';
+import { Sparkles, Activity, FileText, Database, MessageSquare, Zap, KeyRound } from 'lucide-react';
 import { SystemHealth } from '@/types';
 
 interface HeaderProps {
   activeTab: 'chat' | 'documents' | 'analytics' | 'automation';
   setActiveTab: (tab: 'chat' | 'documents' | 'analytics' | 'automation') => void;
   health: SystemHealth;
+  onOpenApiKeyModal?: () => void;
+  activeKeysCount?: number;
 }
 
-export function Header({ activeTab, setActiveTab, health }: HeaderProps) {
+export function Header({
+  activeTab,
+  setActiveTab,
+  health,
+  onOpenApiKeyModal,
+  activeKeysCount = 0,
+}: HeaderProps) {
   const isHealthy = health.status === 'healthy';
 
   return (
@@ -88,8 +96,22 @@ export function Header({ activeTab, setActiveTab, health }: HeaderProps) {
             </button>
           </nav>
 
-          {/* Backend Status Indicator */}
+          {/* Backend Status & API Key Controls */}
           <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenApiKeyModal}
+              title="Manage Gemini API Keys & Failover Pool"
+              className="btn-click flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 transition-all"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="hidden sm:inline">API Keys</span>
+              {activeKeysCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-500/30 text-indigo-200 font-mono font-bold">
+                  {activeKeysCount}
+                </span>
+              )}
+            </button>
+
             <div
               className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                 isHealthy

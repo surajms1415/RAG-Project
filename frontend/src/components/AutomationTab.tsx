@@ -133,7 +133,7 @@ export function AutomationTab() {
             </div>
 
             <div>
-              <label className="block text-slate-400 mb-1 font-medium">Remote File URL (PDF/DOCX/PPTX/CSV)</label>
+              <label className="block text-slate-400 mb-1 font-medium">Remote File or Webpage URL (PDF / DOCX / PPTX / CSV / HTML / Web Link)</label>
               <input
                 type="text"
                 value={fileUrl}

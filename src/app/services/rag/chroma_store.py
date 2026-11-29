@@ -95,6 +95,27 @@ class ChromaVectorStore:
         )
         logger.info(f"Upserted {len(chunk_ids)} chunks into ChromaDB collection '{self.collection_name}'")
 
+    def delete_document(self, document_id: str) -> bool:
+        """Deletes all chunks associated with a specific document from ChromaDB."""
+        try:
+            self.collection.delete(where={"document_id": document_id})
+            logger.info(f"Deleted vector chunks for document_id '{document_id}' from ChromaDB.")
+            return True
+        except Exception as e:
+            logger.warning(f"Could not delete vector chunks for document_id '{document_id}': {e}")
+            return False
+
+    def clear_collection(self) -> bool:
+        """Deletes all items in the ChromaDB collection."""
+        try:
+            self.client.delete_collection(self.collection_name)
+            self._collection = None
+            logger.info(f"Cleared ChromaDB collection '{self.collection_name}'")
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to clear ChromaDB collection '{self.collection_name}': {e}")
+            return False
+
     def query(
         self,
         query_text: str,

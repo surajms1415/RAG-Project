@@ -13,6 +13,8 @@ EXTENSION_TO_FILETYPE = {
     ".docx": FileType.DOCX,
     ".pptx": FileType.PPTX,
     ".csv": FileType.CSV,
+    ".html": FileType.HTML,
+    ".htm": FileType.HTML,
 }
 
 
@@ -90,6 +92,15 @@ def quick_integrity_check(file_bytes: bytes, file_type: FileType) -> None:
                 sample = file_bytes[:4096].decode("latin-1")
             except Exception as exc:
                 raise CorruptFileError("Failed to decode CSV text", details={"error": str(exc)})
+
+    elif file_type == FileType.HTML:
+        try:
+            sample = file_bytes[:4096].decode("utf-8")
+        except UnicodeDecodeError:
+            try:
+                sample = file_bytes[:4096].decode("latin-1", errors="ignore")
+            except Exception as exc:
+                raise CorruptFileError("Failed to decode HTML text", details={"error": str(exc)})
 
         if not sample.strip():
             raise FileValidationError("CSV file contains no text data.")

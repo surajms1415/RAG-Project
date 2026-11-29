@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_BYTES: int = Field(
         default=50 * 1024 * 1024, description="Max upload size in bytes (50MB default)"
     )
-    ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".docx", ".pptx", ".csv"}
+    ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".docx", ".pptx", ".csv", ".html", ".htm"}
     MAX_INGESTION_RETRIES: int = 3
 
     # LLM & Orchestration (Secrets & Parameters)

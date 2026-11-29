@@ -19,6 +19,7 @@ def query_knowledge_base(
         question=payload.question,
         top_k=payload.top_k,
         document_id=payload.document_id,
+        document_ids=payload.document_ids,
         conversation_id=payload.conversation_id,
     )
     return QueryResponse.model_validate(result)

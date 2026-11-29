@@ -71,3 +71,47 @@ export interface SystemHealth {
   latency_ms?: number;
   version?: string;
 }
+
+export interface ChunkItem {
+  id: string;
+  document_id: string;
+  chunk_index: number;
+  content: string;
+  page_number?: number | null;
+  section_title?: string | null;
+  token_count?: number | null;
+  chunk_metadata?: Record<string, any>;
+}
+
+export interface TablePreviewResult {
+  table_name: string;
+  total_rows: number;
+  sample_count: number;
+  columns: string[];
+  rows: Record<string, any>[];
+}
+
+export interface ManagedKeyItem {
+  index: number;
+  masked_key: string;
+  is_primary: boolean;
+  is_rate_limited: boolean;
+  cooldown_remaining_sec: number;
+  total_requests: number;
+  rate_limit_count: number;
+  last_error?: string | null;
+}
+
+export interface KeysStatusResponse {
+  keys: ManagedKeyItem[];
+  total_keys: number;
+  has_active_key: boolean;
+}
+
+export interface KeyTestResult {
+  valid: boolean;
+  message: string;
+  latency_ms?: number;
+  model?: string;
+  error?: string;
+}

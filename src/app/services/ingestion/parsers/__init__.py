@@ -5,12 +5,14 @@ from src.app.services.ingestion.parsers.pdf_parser import PDFParser
 from src.app.services.ingestion.parsers.docx_parser import DOCXParser
 from src.app.services.ingestion.parsers.pptx_parser import PPTXParser
 from src.app.services.ingestion.parsers.csv_parser import CSVParser
+from src.app.services.ingestion.parsers.html_parser import HTMLParser
 
 PARSER_REGISTRY: Dict[FileType, Type[BaseDocumentParser]] = {
     FileType.PDF: PDFParser,
     FileType.DOCX: DOCXParser,
     FileType.PPTX: PPTXParser,
     FileType.CSV: CSVParser,
+    FileType.HTML: HTMLParser,
 }
 
 

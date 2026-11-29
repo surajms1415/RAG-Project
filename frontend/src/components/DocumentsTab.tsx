@@ -7,13 +7,17 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
-  Clock,
   Layers,
   FileCheck,
-  FileType,
+  Trash2,
+  Eye,
+  X,
+  Search,
+  Hash,
+  BookOpen,
 } from 'lucide-react';
-import { DocumentItem } from '@/types';
-import { fetchDocuments, uploadDocument } from '@/lib/api';
+import { DocumentItem, ChunkItem } from '@/types';
+import { fetchDocuments, uploadDocument, deleteDocument, clearAllDocuments, fetchDocumentChunks } from '@/lib/api';
 
 export function DocumentsTab() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -23,6 +27,16 @@ export function DocumentsTab() {
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  // Document Inspection Visualizer Modal
+  const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
+  const [chunks, setChunks] = useState<ChunkItem[]>([]);
+  const [isLoadingChunks, setIsLoadingChunks] = useState(false);
+  const [chunkSearch, setChunkSearch] = useState('');
+
+  // Deletion confirmation states
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isClearingAll, setIsClearingAll] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -43,7 +57,6 @@ export function DocumentsTab() {
   }, []);
 
   const handleFileUpload = async (file: File) => {
-    // 50MB check
     if (file.size > 50 * 1024 * 1024) {
       setUploadStatus({
         type: 'error',
@@ -74,6 +87,72 @@ export function DocumentsTab() {
     }
   };
 
+  const handleDelete = async (docId: string, docTitle: string) => {
+    if (!confirm(`Are you sure you want to delete "${docTitle}"? All associated vector embeddings and chunks will be removed.`)) {
+      return;
+    }
+
+    setDeletingId(docId);
+    try {
+      const res = await deleteDocument(docId);
+      setUploadStatus({
+        type: 'success',
+        message: res.message || `Document "${docTitle}" deleted successfully.`,
+      });
+      if (selectedDoc?.id === docId) {
+        setSelectedDoc(null);
+      }
+      loadDocs();
+    } catch (err: any) {
+      setUploadStatus({
+        type: 'error',
+        message: err.message || 'Failed to delete document.',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (documents.length === 0) return;
+    if (!confirm(`Are you sure you want to delete ALL ${documents.length} documents and clear vector storage? This cannot be undone.`)) {
+      return;
+    }
+
+    setIsClearingAll(true);
+    try {
+      const res = await clearAllDocuments();
+      setUploadStatus({
+        type: 'success',
+        message: res.message || 'All documents and embeddings have been deleted.',
+      });
+      setSelectedDoc(null);
+      loadDocs();
+    } catch (err: any) {
+      setUploadStatus({
+        type: 'error',
+        message: err.message || 'Failed to clear documents.',
+      });
+    } finally {
+      setIsClearingAll(false);
+    }
+  };
+
+  const handleInspectDocument = async (doc: DocumentItem) => {
+    setSelectedDoc(doc);
+    setIsLoadingChunks(true);
+    setChunkSearch('');
+    try {
+      const chunkData = await fetchDocumentChunks(doc.id);
+      setChunks(chunkData);
+    } catch (err) {
+      console.error(err);
+      setChunks([]);
+    } finally {
+      setIsLoadingChunks(false);
+    }
+  };
+
   const getFormatBadge = (filename?: string) => {
     const ext = filename?.split('.').pop()?.toLowerCase() || '';
     if (ext === 'pdf')
@@ -95,6 +174,11 @@ export function DocumentsTab() {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   };
 
+  const filteredChunks = chunks.filter((c) =>
+    c.content.toLowerCase().includes(chunkSearch.toLowerCase()) ||
+    (c.section_title && c.section_title.toLowerCase().includes(chunkSearch.toLowerCase()))
+  );
+
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6 space-y-6">
       {/* Title & Stats Banner */}
@@ -109,17 +193,30 @@ export function DocumentsTab() {
           </p>
         </div>
 
-        <button
-          onClick={loadDocs}
-          disabled={isLoading}
-          className="btn-click flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 transition-all w-fit"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          Refresh Documents
-        </button>
+        <div className="flex items-center gap-2">
+          {documents.length > 0 && (
+            <button
+              onClick={handleClearAll}
+              disabled={isClearingAll}
+              className="btn-click flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/10 border border-rose-500/20 text-rose-300 hover:bg-rose-500/20 transition-all"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {isClearingAll ? 'Clearing...' : 'Clear All Vault'}
+            </button>
+          )}
+
+          <button
+            onClick={loadDocs}
+            disabled={isLoading}
+            className="btn-click flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 transition-all"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
-      {/* Upload Dropzone with Clicking Effect */}
+      {/* Upload Dropzone */}
       <div
         onClick={() => fileInputRef.current?.click()}
         className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all active:scale-[0.99] ${
@@ -131,7 +228,7 @@ export function DocumentsTab() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,.docx,.pptx,.csv"
+          accept=".pdf,.docx,.pptx,.csv,.html,.htm"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -148,13 +245,13 @@ export function DocumentsTab() {
               {isUploading ? 'Extracting, Chunking & Indexing...' : 'Click or drag document to upload'}
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Supports <strong className="text-slate-300">PDF, DOCX, PPTX, CSV</strong> up to 50MB
+              Supports <strong className="text-slate-300">PDF, DOCX, PPTX, CSV, HTML</strong> up to 50MB
             </p>
           </div>
 
           <div className="flex items-center gap-2 mt-1">
             <span className="text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
-              PyMuPDF Tables
+              Structural Extraction
             </span>
             <span className="text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
               Dense Vector Embeddings
@@ -169,18 +266,26 @@ export function DocumentsTab() {
       {/* Status Notification */}
       {uploadStatus && (
         <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 ${
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2.5 ${
             uploadStatus.type === 'success'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
               : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
           }`}
         >
-          {uploadStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          )}
-          <span>{uploadStatus.message}</span>
+          <div className="flex items-center gap-2.5">
+            {uploadStatus.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            )}
+            <span>{uploadStatus.message}</span>
+          </div>
+          <button
+            onClick={() => setUploadStatus(null)}
+            className="text-slate-400 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -190,19 +295,24 @@ export function DocumentsTab() {
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-emerald-400" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Ingested Documents ({documents.length})
+              Stored Documents ({documents.length})
             </h2>
           </div>
+          <span className="text-xs text-slate-400">
+            Click &quot;Inspect&quot; to visualize chunk breakdown
+          </span>
         </div>
 
         {documents.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs">
-            {isLoading ? 'Loading documents...' : 'No documents uploaded yet. Upload your first PDF, DOCX, PPTX, or CSV above!'}
+            {isLoading ? 'Loading documents...' : 'No documents stored yet. Upload a PDF, DOCX, PPTX, or CSV above to index it.'}
           </div>
         ) : (
           <div className="divide-y divide-slate-800/80">
             {documents.map((doc) => {
               const displayName = doc.filename || doc.title || doc.source_uri || 'Document';
+              const isDeleting = deletingId === doc.id;
+
               return (
                 <div
                   key={doc.id}
@@ -234,17 +344,26 @@ export function DocumentsTab() {
                   </div>
 
                   <div className="flex items-center gap-2 self-end sm:self-center">
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                        doc.status === 'COMPLETED'
-                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                          : doc.status === 'RUNNING'
-                          ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                          : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
-                      }`}
+                    {/* Inspect Chunks Button */}
+                    <button
+                      onClick={() => handleInspectDocument(doc)}
+                      className="btn-click flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 hover:bg-indigo-500/20 transition-all"
+                      title="Inspect extracted chunks and embeddings"
                     >
-                      {doc.status}
-                    </span>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Inspect</span>
+                    </button>
+
+                    {/* Delete Document Button */}
+                    <button
+                      onClick={() => handleDelete(doc.id, displayName)}
+                      disabled={isDeleting}
+                      className="btn-click flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-rose-500/10 border border-rose-500/20 text-rose-400 hover:bg-rose-500/20 hover:text-rose-300 transition-all"
+                      title="Delete document and remove vector embeddings"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{isDeleting ? 'Deleting...' : 'Delete'}</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -252,6 +371,121 @@ export function DocumentsTab() {
           </div>
         )}
       </div>
+
+      {/* Dataset & Document Chunk Visualizer Modal */}
+      {selectedDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-white truncate">
+                      {selectedDoc.filename || selectedDoc.title}
+                    </h3>
+                    {getFormatBadge(selectedDoc.filename || selectedDoc.title)}
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Document Visualizer • {chunks.length} chunks extracted • {formatBytes(selectedDoc.file_size_bytes)}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setSelectedDoc(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Search Toolbar */}
+            <div className="p-4 bg-slate-900/60 border-b border-slate-800 flex items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search chunk text, headings, or table data..."
+                  value={chunkSearch}
+                  onChange={(e) => setChunkSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500/50"
+                />
+              </div>
+              <span className="text-xs text-slate-400 whitespace-nowrap">
+                Showing {filteredChunks.length} of {chunks.length} chunks
+              </span>
+            </div>
+
+            {/* Modal Content / Chunks List */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {isLoadingChunks ? (
+                <div className="py-16 text-center text-slate-400 text-xs">
+                  <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-400" />
+                  Loading chunk vector breakdown...
+                </div>
+              ) : filteredChunks.length === 0 ? (
+                <div className="py-16 text-center text-slate-400 text-xs">
+                  {chunks.length === 0
+                    ? 'No chunks extracted for this document.'
+                    : 'No chunks matched your search filter.'}
+                </div>
+              ) : (
+                filteredChunks.map((chunk) => (
+                  <div
+                    key={chunk.id}
+                    className="p-4 rounded-xl border border-slate-800 bg-slate-950/70 hover:border-slate-700/80 transition-colors space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-800/60">
+                      <div className="flex items-center gap-2">
+                        <span className="flex items-center gap-1 font-mono text-[11px] text-indigo-400 font-semibold px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20">
+                          <Hash className="w-3 h-3" />
+                          Chunk #{chunk.chunk_index}
+                        </span>
+                        {chunk.page_number && (
+                          <span className="text-slate-400 text-[11px]">
+                            Page {chunk.page_number}
+                          </span>
+                        )}
+                        {chunk.section_title && (
+                          <span className="text-slate-300 font-medium text-[11px] truncate max-w-[200px]">
+                            § {chunk.section_title}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        {chunk.token_count ? `${chunk.token_count} tokens` : 'Indexed'}
+                      </div>
+                    </div>
+
+                    {/* Chunk Text Content */}
+                    <pre className="text-xs text-slate-200 whitespace-pre-wrap font-sans leading-relaxed break-words bg-slate-900/40 p-3 rounded-lg border border-slate-800/40">
+                      {chunk.content}
+                    </pre>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between">
+              <span className="text-xs text-slate-500 font-mono">
+                Document ID: {selectedDoc.id}
+              </span>
+              <button
+                onClick={() => setSelectedDoc(null)}
+                className="btn-click px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

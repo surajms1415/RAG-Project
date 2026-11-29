@@ -89,27 +89,37 @@ class BusinessAnalyticsService:
     def _generate_sql(self, question: str) -> str:
         """Translates natural language to SQL using configured LLM or deterministic fallback."""
         schema_context = get_analytics_schema_context()
+        from src.app.services.llm.key_manager import get_key_manager
+        km = get_key_manager()
+        active_key = km.get_active_key()
 
         # Check if using mock/offline provider
-        if settings.LLM_PROVIDER.lower() == "mock" or not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY.startswith("mock_"):
+        if settings.LLM_PROVIDER.lower() == "mock" or (not active_key and (not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY.startswith("mock_"))):
             return self._generate_mock_sql(question)
 
-        try:
+        def _call_text2sql(k: str):
             from google import genai
-
-            client = genai.Client(api_key=settings.GEMINI_API_KEY)
+            client = genai.Client(api_key=k)
             prompt = (
                 f"{SQL_GENERATION_SYSTEM_PROMPT}\n\n"
                 f"{schema_context}\n\n"
                 f"QUESTION: {question}\n\n"
                 f"SQL QUERY:"
             )
-            response = client.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=prompt,
-            )
+            try:
+                response = client.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=prompt,
+                )
+            except Exception:
+                response = client.models.generate_content(
+                    model="gemini-1.5-flash",
+                    contents=prompt,
+                )
             return response.text.strip()
 
+        try:
+            return km.execute_with_failover(_call_text2sql)
         except Exception as e:
             logger.warning(f"Gemini Text2SQL failed ({e}). Falling back to heuristic SQL mapper.")
             return self._generate_mock_sql(question)
@@ -173,8 +183,12 @@ class BusinessAnalyticsService:
 
         row_count = len(rows)
 
+        from src.app.services.llm.key_manager import get_key_manager
+        km = get_key_manager()
+        active_key = km.get_active_key()
+
         # In offline/mock mode or if no Gemini key, build clear summary from rows & metrics
-        if settings.LLM_PROVIDER.lower() == "mock" or not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY.startswith("mock_"):
+        if settings.LLM_PROVIDER.lower() == "mock" or (not active_key and (not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY.startswith("mock_"))):
             first_row = rows[0]
             first_val = list(first_row.values())[0]
             second_val = list(first_row.values())[-1] if len(first_row) > 1 else ""
@@ -187,11 +201,11 @@ class BusinessAnalyticsService:
                 )
             return f"Query successfully retrieved {row_count} business records matching '{question}'."
 
-        # If live LLM is configured, request brief executive insight
-        try:
+        # If live LLM is configured, request brief executive insight with rotation failover
+        def _call_explanation(k: str):
             from google import genai
 
-            client = genai.Client(api_key=settings.GEMINI_API_KEY)
+            client = genai.Client(api_key=k)
             prompt = (
                 f"{EXPLANATION_SYSTEM_PROMPT}\n\n"
                 f"QUESTION: {question}\n"
@@ -200,10 +214,19 @@ class BusinessAnalyticsService:
                 f"SUMMARY METRICS: {summary}\n\n"
                 f"EXECUTIVE EXPLANATION:"
             )
-            response = client.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=prompt,
-            )
+            try:
+                response = client.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=prompt,
+                )
+            except Exception:
+                response = client.models.generate_content(
+                    model="gemini-1.5-flash",
+                    contents=prompt,
+                )
             return response.text.strip()
+
+        try:
+            return km.execute_with_failover(_call_explanation)
         except Exception:
             return f"Query successfully retrieved {row_count} records for question '{question}'."
