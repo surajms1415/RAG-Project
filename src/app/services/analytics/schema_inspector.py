@@ -51,12 +51,41 @@ Columns:
 """
 
 
-def get_analytics_schema_context() -> str:
-    """Returns the schema description used for LLM SQL generation prompts."""
-    dialect_name = engine.dialect.name
-    return f"DATABASE DIALECT: {dialect_name.upper()}\n\nAPPROVED TABLES & SCHEMA:\n{SCHEMA_DOCUMENTATION}"
+SYSTEM_EXCLUDE_TABLES = {
+    "sqlite_sequence", "sqlite_stat1", "alembic_version",
+    "chunks", "documents", "document_versions", "ingestion_jobs",
+    "conversations", "messages", "workflow_executions"
+}
 
 
 def get_approved_tables() -> List[str]:
-    """Returns list of approved analytics tables."""
-    return sorted(list(APPROVED_ANALYTICS_TABLES))
+    """Returns list of approved analytics tables including dynamically loaded dataset tables."""
+    tables = set(APPROVED_ANALYTICS_TABLES)
+    try:
+        insp = inspect(engine)
+        for tbl in insp.get_table_names():
+            tbl_clean = tbl.lower()
+            if not tbl_clean.startswith(("sqlite_", "pg_", "alembic_")) and tbl_clean not in SYSTEM_EXCLUDE_TABLES:
+                tables.add(tbl_clean)
+    except Exception:
+        pass
+    return sorted(list(tables))
+
+
+def get_analytics_schema_context() -> str:
+    """Returns the schema description used for LLM SQL generation prompts, including any uploaded datasets."""
+    dialect_name = engine.dialect.name
+    context = f"DATABASE DIALECT: {dialect_name.upper()}\n\nAPPROVED TABLES & SCHEMA:\n{SCHEMA_DOCUMENTATION}"
+
+    try:
+        insp = inspect(engine)
+        for tbl in insp.get_table_names():
+            tbl_lower = tbl.lower()
+            if tbl_lower not in APPROVED_ANALYTICS_TABLES and not tbl_lower.startswith(("sqlite_", "pg_", "alembic_")) and tbl_lower not in SYSTEM_EXCLUDE_TABLES:
+                cols = insp.get_columns(tbl)
+                col_defs = "\n".join([f"  - {c['name']} ({str(c.get('type', 'TEXT'))})" for c in cols])
+                context += f"\n\nTABLE: {tbl_lower}\nDescription: Uploaded dataset table '{tbl}'.\nColumns:\n{col_defs}"
+    except Exception:
+        pass
+
+    return context

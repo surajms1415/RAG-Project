@@ -1,7 +1,10 @@
 import re
 from typing import Set, Tuple
 from src.app.core.exceptions import AppException
-from src.app.services.analytics.schema_inspector import APPROVED_ANALYTICS_TABLES
+from src.app.services.analytics.schema_inspector import (
+    APPROVED_ANALYTICS_TABLES,
+    get_approved_tables,
+)
 
 FORBIDDEN_KEYWORDS = {
     "INSERT",
@@ -96,10 +99,11 @@ def validate_and_sanitize_sql(
     table_matches = re.findall(r"\b(?:FROM|JOIN)\s+([a-zA-Z_][a-zA-Z0-9_]*)", sql, re.IGNORECASE)
     referenced_tables = {t.lower() for t in table_matches}
 
+    approved = set(get_approved_tables())
     for table in referenced_tables:
-        if table not in APPROVED_ANALYTICS_TABLES:
+        if table not in approved:
             raise SQLSecurityError(
-                f"Unauthorized table '{table}'. Permitted analytics tables: {sorted(list(APPROVED_ANALYTICS_TABLES))}"
+                f"Unauthorized table '{table}'. Permitted analytics tables: {sorted(list(approved))}"
             )
 
     # 6. Enforce safe LIMIT clause

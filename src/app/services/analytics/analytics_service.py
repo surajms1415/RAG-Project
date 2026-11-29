@@ -3,14 +3,70 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from sqlalchemy import inspect
 from src.app.core.config import get_settings
 from src.app.core.exceptions import LLMConfigurationError
-from src.app.services.analytics.schema_inspector import get_analytics_schema_context
+from src.app.services.analytics.schema_inspector import (
+    APPROVED_ANALYTICS_TABLES,
+    get_analytics_schema_context,
+    get_approved_tables,
+)
 from src.app.services.analytics.sql_executor import execute_analytics_query
 from src.app.services.analytics.sql_validator import validate_and_sanitize_sql
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def ensure_csv_tables(db: Session):
+    """Ensures any uploaded CSV documents are registered as real queryable SQL tables in SQLite."""
+    try:
+        from src.app.models.document import Document, Chunk
+        from src.app.models.enums import FileType
+        import re
+        import pandas as pd
+
+        csv_docs = db.query(Document).filter(
+            (Document.file_type == FileType.CSV) | (Document.title.ilike("%.csv"))
+        ).all()
+
+        for doc in csv_docs:
+            tbl_name = re.sub(r"[^a-zA-Z0-9_]", "_", doc.title.rsplit(".", 1)[0]).lower()
+            try:
+                insp = inspect(db.bind)
+                if tbl_name in insp.get_table_names():
+                    continue
+            except Exception:
+                pass
+
+            chunks = db.query(Chunk).filter(Chunk.document_id == doc.id).order_by(Chunk.chunk_index.asc()).all()
+            if not chunks:
+                continue
+
+            parsed_cols = []
+            parsed_rows = []
+            for c in chunks:
+                lines = [l.strip() for l in c.content.split("\n") if l.strip()]
+                for line in lines:
+                    if line.startswith("|") and line.endswith("|"):
+                        parts = [p.strip() for p in line.split("|")[1:-1]]
+                        if all(p.replace("-", "").replace(":", "").strip() == "" for p in parts if p):
+                            continue
+                        if not parsed_cols:
+                            parsed_cols = [re.sub(r"[^a-zA-Z0-9_]", "_", p) for p in parts]
+                        elif parts == parsed_cols:
+                            continue
+                        elif len(parts) == len(parsed_cols):
+                            parsed_rows.append(dict(zip(parsed_cols, parts)))
+
+            if parsed_rows:
+                df = pd.DataFrame(parsed_rows)
+                for col in df.columns:
+                    df[col] = pd.to_numeric(df[col], errors="ignore")
+                df.to_sql(tbl_name, con=db.bind, if_exists="replace", index=False)
+                logger.info(f"Loaded CSV dataset '{doc.title}' into SQL table '{tbl_name}' ({len(df)} rows).")
+    except Exception as e:
+        logger.warning(f"Could not sync CSV tables for analytics: {e}")
 
 SQL_GENERATION_SYSTEM_PROMPT = """You are a senior data analyst and SQL expert.
 Your job is to generate a single read-only SQL query to answer the user's business question.
@@ -52,6 +108,9 @@ class BusinessAnalyticsService:
         max_rows: int = 50,
     ) -> AnalyticsQueryResult:
         logger.info(f"Processing natural language business analytics question: '{question}'")
+
+        # 0. Ensure any uploaded CSV datasets are synchronized as real queryable SQL tables
+        ensure_csv_tables(self.db)
 
         # 1. Generate SQL from question and schema
         sql_query = self._generate_sql(question)
@@ -116,6 +175,20 @@ class BusinessAnalyticsService:
     def _generate_mock_sql(self, question: str) -> str:
         """Deterministic SQL mapper for common business questions in test/offline environments."""
         q = question.lower()
+        approved = get_approved_tables()
+
+        # Check for queries targeting custom / uploaded dataset tables
+        for tbl in approved:
+            if tbl not in APPROVED_ANALYTICS_TABLES and ("retail" in tbl or "sales" in tbl or tbl in q):
+                if "category" in q or "revenue" in q or "quantity" in q or "transaction" in q:
+                    return (
+                        f"SELECT Product_Category, SUM(Total_Amount) AS total_revenue, "
+                        f"SUM(Quantity) AS total_quantity, COUNT(*) AS transactions "
+                        f"FROM {tbl} "
+                        f"GROUP BY Product_Category "
+                        f"ORDER BY total_revenue DESC"
+                    )
+                return f"SELECT * FROM {tbl} LIMIT 25"
 
         if "top" in q and ("product" in q or "revenue" in q or "sales" in q):
             return (

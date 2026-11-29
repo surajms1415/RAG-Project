@@ -102,31 +102,12 @@ export function AnalyticsTab() {
     setError(null);
 
     try {
-      if (selectedDocId === 'relational_db') {
-        const data = await askAnalyticsQuery(targetQ);
-        setResult(data);
-      } else {
-        // Query scoped specifically to selected uploaded document / dataset
-        const unifiedRes = await askUnifiedQuery(targetQ, {
-          documentId: selectedDocId,
-          route: 'document_rag',
-        });
-        const rows = unifiedRes.data || unifiedRes.structured_data || [];
-        setResult({
-          question: targetQ,
-          explanation: unifiedRes.final_answer || unifiedRes.answer || 'Query completed.',
-          sql_query: unifiedRes.generated_sql || unifiedRes.sql_query || '-- Document Retrieval Query',
-          generated_sql: unifiedRes.generated_sql || unifiedRes.sql_query,
-          row_count: rows.length,
-          columns: rows.length > 0 ? Object.keys(rows[0]) : [],
-          rows: rows,
-          data: rows,
-          execution_time_ms: 0,
-        });
-      }
+      // Execute through SQL Analytics Engine (never forces document_rag embeddings in SQL Studio)
+      const data = await askAnalyticsQuery(targetQ);
+      setResult(data);
       setActiveViewTab('visual_charts');
     } catch (err: any) {
-      setError(err.message || 'Analytics query execution failed.');
+      setError(err.message || 'Analytics SQL query execution failed.');
     } finally {
       setIsLoading(false);
     }

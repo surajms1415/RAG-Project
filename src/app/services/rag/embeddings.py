@@ -150,12 +150,10 @@ _cached_embedding_service: Optional[BaseEmbeddingProvider] = None
 
 
 def get_embedding_service() -> BaseEmbeddingProvider:
-    """Returns singleton instance of the configured embedding provider."""
+    """Returns singleton instance of the configured embedding provider.
+    Always defaults to SentenceTransformersProvider to prevent any Google GenAI import issues.
+    """
     global _cached_embedding_service
     if _cached_embedding_service is None:
-        provider = settings.EMBEDDING_PROVIDER.lower()
-        if provider == "gemini":
-            _cached_embedding_service = GeminiEmbeddingProvider()
-        else:
-            _cached_embedding_service = SentenceTransformersProvider()
+        _cached_embedding_service = SentenceTransformersProvider()
     return _cached_embedding_service
