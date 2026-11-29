@@ -21,37 +21,6 @@ import {
 import { ChatMessage, RouteType, DocumentItem } from '@/types';
 import { askUnifiedQuery, fetchDocuments } from '@/lib/api';
 
-const QUICK_PROMPTS = [
-  {
-    title: 'Top Products by Revenue',
-    prompt: 'What are our top 3 best-selling products by total revenue?',
-    route: 'structured_analytics',
-    badge: 'SQL Analytics',
-    color: 'from-cyan-500/10 to-blue-500/10 border-cyan-500/30 text-cyan-300',
-  },
-  {
-    title: 'Sales & Contract Terms',
-    prompt: 'Show total sales by customer and explain any payment terms in our agreements.',
-    route: 'combined',
-    badge: 'Hybrid (RAG + SQL)',
-    color: 'from-violet-500/10 to-indigo-500/10 border-violet-500/30 text-violet-300',
-  },
-  {
-    title: 'Customer Orders Breakdown',
-    prompt: 'List all customers with their total completed orders count.',
-    route: 'structured_analytics',
-    badge: 'SQL Analytics',
-    color: 'from-cyan-500/10 to-blue-500/10 border-cyan-500/30 text-cyan-300',
-  },
-  {
-    title: 'Document Revenue Drivers',
-    prompt: 'What were the primary revenue drivers highlighted in our uploaded reports?',
-    route: 'document_rag',
-    badge: 'Document RAG',
-    color: 'from-emerald-500/10 to-teal-500/10 border-emerald-500/30 text-emerald-300',
-  },
-];
-
 export function ChatTab() {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -171,28 +140,6 @@ export function ChatTab() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-4rem)] max-w-6xl mx-auto px-4 py-4 sm:px-6">
-      {/* Quick Prompts Bar */}
-      <div className="mb-3">
-        <p className="text-xs text-slate-400 mb-2 flex items-center gap-1.5 font-medium">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          Recommended Queries
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          {QUICK_PROMPTS.map((p, idx) => (
-            <button
-              key={idx}
-              onClick={() => handleSend(p.prompt)}
-              className={`chip-click p-2.5 rounded-xl border bg-gradient-to-br ${p.color} text-left transition-all hover:brightness-110 focus:outline-none`}
-            >
-              <div className="text-xs font-bold truncate mb-1">{p.title}</div>
-              <div className="text-[11px] text-slate-300 line-clamp-2 leading-tight">
-                {p.prompt}
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* Target Document & Dataset Scope Selector */}
       {availableDocs.length > 0 && (
         <div className="mb-3 px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-3 text-xs flex-wrap">

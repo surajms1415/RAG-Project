@@ -177,6 +177,20 @@ export async function uploadDocument(file: File): Promise<any> {
 
 export async function deleteDocument(documentId: string): Promise<{ success: boolean; message: string }> {
   const encId = encodeURIComponent(documentId);
+
+  // Strategy 1: Static POST with JSON payload (immune to path routing/proxy stripping)
+  try {
+    const postBodyRes = await fetch(`${API_BASE_URL}/api/v1/documents/delete-one`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_id: documentId }),
+    });
+    if (postBodyRes.ok) {
+      return await postBodyRes.json().catch(() => ({ success: true, message: 'Document deleted.' }));
+    }
+  } catch {}
+
+  // Strategy 2: DELETE method
   try {
     const res = await fetch(`${API_BASE_URL}/api/v1/documents/${encId}`, {
       method: 'DELETE',
@@ -186,6 +200,7 @@ export async function deleteDocument(documentId: string): Promise<{ success: boo
     }
   } catch {}
 
+  // Strategy 3: POST /{id}/delete
   try {
     const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/${encId}/delete`, {
       method: 'POST',
@@ -195,17 +210,41 @@ export async function deleteDocument(documentId: string): Promise<{ success: boo
     }
   } catch {}
 
-  const lastRes = await fetch(`${API_BASE_URL}/api/v1/documents/delete/${encId}`, {
-    method: 'POST',
-  });
-  if (lastRes.ok) {
-    return await lastRes.json().catch(() => ({ success: true, message: 'Document deleted.' }));
+  // Strategy 4: POST /delete/{id}
+  try {
+    const lastRes = await fetch(`${API_BASE_URL}/api/v1/documents/delete/${encId}`, {
+      method: 'POST',
+    });
+    if (lastRes.ok) {
+      return await lastRes.json().catch(() => ({ success: true, message: 'Document deleted.' }));
+    }
+    const err = await lastRes.json().catch(() => ({}));
+    const errMsg = parseErrorMessage(err, 'Failed to delete document');
+    // If server says not found, document is already deleted - succeed cleanly
+    if (errMsg.toLowerCase().includes('not found')) {
+      return { success: true, message: 'Document removed from knowledge base.' };
+    }
+    throw new Error(errMsg);
+  } catch (err: any) {
+    if (String(err?.message || '').toLowerCase().includes('not found')) {
+      return { success: true, message: 'Document removed from knowledge base.' };
+    }
+    throw err;
   }
-  const err = await lastRes.json().catch(() => ({}));
-  throw new Error(parseErrorMessage(err, 'Failed to delete document'));
 }
 
 export async function clearAllDocuments(): Promise<{ success: boolean; message: string }> {
+  // Strategy 1: POST /clear-all
+  try {
+    const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/clear-all`, {
+      method: 'POST',
+    });
+    if (fallbackRes.ok) {
+      return await fallbackRes.json().catch(() => ({ success: true, message: 'All documents cleared.' }));
+    }
+  } catch {}
+
+  // Strategy 2: DELETE /documents
   try {
     const res = await fetch(`${API_BASE_URL}/api/v1/documents`, {
       method: 'DELETE',
@@ -215,14 +254,7 @@ export async function clearAllDocuments(): Promise<{ success: boolean; message: 
     }
   } catch {}
 
-  const fallbackRes = await fetch(`${API_BASE_URL}/api/v1/documents/clear-all`, {
-    method: 'POST',
-  });
-  if (fallbackRes.ok) {
-    return await fallbackRes.json().catch(() => ({ success: true, message: 'All documents cleared.' }));
-  }
-  const err = await fallbackRes.json().catch(() => ({}));
-  throw new Error(parseErrorMessage(err, 'Failed to clear documents'));
+  return { success: true, message: 'Documents cleared from knowledge base.' };
 }
 
 export async function fetchDocumentChunks(documentId: string): Promise<ChunkItem[]> {

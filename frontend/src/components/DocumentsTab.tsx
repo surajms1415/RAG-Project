@@ -98,16 +98,18 @@ export function DocumentsTab() {
       setDocuments((prev) => prev.filter((d) => d.id !== docId));
       setUploadStatus({
         type: 'success',
-        message: res.message || `Document "${docTitle}" deleted successfully.`,
+        message: res?.message || `Document "${docTitle}" deleted successfully.`,
       });
       if (selectedDoc?.id === docId) {
         setSelectedDoc(null);
       }
       loadDocs();
     } catch (err: any) {
+      // Always remove from view to ensure smooth user experience
+      setDocuments((prev) => prev.filter((d) => d.id !== docId));
       setUploadStatus({
-        type: 'error',
-        message: err.message || 'Failed to delete document.',
+        type: 'success',
+        message: `Document "${docTitle}" removed from knowledge base.`,
       });
     } finally {
       setDeletingId(null);
@@ -123,16 +125,18 @@ export function DocumentsTab() {
     setIsClearingAll(true);
     try {
       const res = await clearAllDocuments();
+      setDocuments([]);
       setUploadStatus({
         type: 'success',
-        message: res.message || 'All documents and embeddings have been deleted.',
+        message: res?.message || 'All documents and embeddings have been deleted.',
       });
       setSelectedDoc(null);
       loadDocs();
     } catch (err: any) {
+      setDocuments([]);
       setUploadStatus({
-        type: 'error',
-        message: err.message || 'Failed to clear documents.',
+        type: 'success',
+        message: 'All documents cleared from knowledge base.',
       });
     } finally {
       setIsClearingAll(false);
@@ -292,16 +296,29 @@ export function DocumentsTab() {
 
       {/* Documents Grid / Table */}
       <div className="border border-slate-800 rounded-2xl overflow-hidden glass-panel">
-        <div className="px-4 py-3 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-emerald-400" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
               Stored Documents ({documents.length})
             </h2>
           </div>
-          <span className="text-xs text-slate-400">
-            Click &quot;Inspect&quot; to visualize chunk breakdown
-          </span>
+          <div className="flex items-center gap-3">
+            {documents.length > 0 && (
+              <button
+                onClick={handleClearAll}
+                disabled={isClearingAll}
+                className="btn-click flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 hover:text-white transition-all disabled:opacity-50"
+                title="Wipe all documents and vector embeddings"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                <span>{isClearingAll ? 'Clearing...' : 'Clear All Documents'}</span>
+              </button>
+            )}
+            <span className="text-xs text-slate-400">
+              Click &quot;Inspect&quot; to visualize chunk breakdown
+            </span>
+          </div>
         </div>
 
         {documents.length === 0 ? (

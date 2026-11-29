@@ -15,10 +15,10 @@ import {
 import { triggerWebhookIngestion } from '@/lib/api';
 
 export function AutomationTab() {
-  const [filename, setFilename] = useState('enterprise_quarterly_report.pdf');
-  const [fileUrl, setFileUrl] = useState('https://raw.githubusercontent.com/mozilla/pdf.js/master/examples/learning/helloworld.pdf');
-  const [workflowId, setWorkflowId] = useState('n8n-doc-ingest-01');
-  const [executionId, setExecutionId] = useState('exec-1001');
+  const [filename, setFilename] = useState('');
+  const [fileUrl, setFileUrl] = useState('');
+  const [workflowId, setWorkflowId] = useState('');
+  const [executionId, setExecutionId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [response, setResponse] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +128,8 @@ export function AutomationTab() {
                 type="text"
                 value={filename}
                 onChange={(e) => setFilename(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                placeholder="e.g., custom_dataset.csv or document.pdf"
+                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/50"
               />
             </div>
 
@@ -138,7 +139,8 @@ export function AutomationTab() {
                 type="text"
                 value={fileUrl}
                 onChange={(e) => setFileUrl(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50 font-mono text-[11px]"
+                placeholder="https://example.com/file.pdf or https://en.wikipedia.org/wiki/..."
+                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/50 font-mono text-[11px]"
               />
             </div>
 
@@ -149,7 +151,8 @@ export function AutomationTab() {
                   type="text"
                   value={workflowId}
                   onChange={(e) => setWorkflowId(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                  placeholder="e.g., n8n-workflow-01"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/50"
                 />
               </div>
               <div>
@@ -158,7 +161,8 @@ export function AutomationTab() {
                   type="text"
                   value={executionId}
                   onChange={(e) => setExecutionId(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                  placeholder="e.g., exec-1001"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/50"
                 />
               </div>
             </div>

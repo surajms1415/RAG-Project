@@ -32,13 +32,6 @@ import {
 import { AnalyticsResult, TablePreviewResult, DocumentItem } from '@/types';
 import { askAnalyticsQuery, askUnifiedQuery, fetchTablePreview, fetchDocuments } from '@/lib/api';
 
-const SAMPLE_QUERIES = [
-  'What are our top 3 best-selling products by total revenue?',
-  'List all customers and their total spend across completed orders.',
-  'How many orders exist in each status (COMPLETED, PENDING, SHIPPED)?',
-  'What is the overall average order total?',
-];
-
 const APPROVED_TABLES = [
   {
     name: 'customers',
@@ -66,7 +59,7 @@ const QUICK_VIS_INSTRUCTIONS = [
 ];
 
 export function AnalyticsTab() {
-  const [question, setQuestion] = useState(SAMPLE_QUERIES[0]);
+  const [question, setQuestion] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<AnalyticsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -274,26 +267,6 @@ export function AnalyticsTab() {
             )}
             <span>{isLoading ? 'Executing...' : 'Run Query'}</span>
           </button>
-        </div>
-
-        {/* Preset Sample Queries */}
-        <div className="flex items-center gap-1.5 flex-wrap pt-1">
-          <span className="text-[11px] text-slate-500 flex items-center gap-1 font-medium">
-            <Sparkles className="w-3 h-3 text-cyan-400" />
-            Recommended:
-          </span>
-          {SAMPLE_QUERIES.map((sq, idx) => (
-            <button
-              key={idx}
-              onClick={() => {
-                setQuestion(sq);
-                handleExecute(sq);
-              }}
-              className="chip-click text-[11px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-cyan-300 transition-colors"
-            >
-              {sq}
-            </button>
-          ))}
         </div>
       </div>
 

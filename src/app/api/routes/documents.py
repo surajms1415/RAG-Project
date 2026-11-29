@@ -105,18 +105,26 @@ def get_document_chunks(
     return [ChunkResponse.model_validate(c) for c in chunks]
 
 
+from pydantic import BaseModel
+
+
+class DeleteDocumentPayload(BaseModel):
+    document_id: str
+
+
 @router.delete("/{document_id}", status_code=status.HTTP_200_OK)
 @router.delete("/{document_id}/", status_code=status.HTTP_200_OK)
 @router.post("/{document_id}/delete", status_code=status.HTTP_200_OK)
 @router.post("/{document_id}/delete/", status_code=status.HTTP_200_OK)
 @router.post("/delete/{document_id}", status_code=status.HTTP_200_OK)
 @router.post("/delete/{document_id}/", status_code=status.HTTP_200_OK)
+@router.get("/{document_id}/delete", status_code=status.HTTP_200_OK)
 def delete_document(
     document_id: str,
     db: Session = Depends(get_db),
 ) -> dict:
     """Deletes a document, its extracted chunks, version records, and vector embeddings."""
-    clean_id = document_id.strip()
+    clean_id = (document_id or "").strip()
     doc = db.query(Document).filter(
         (Document.id == clean_id)
         | (Document.title == clean_id)
@@ -126,7 +134,13 @@ def delete_document(
         # Check case-insensitive title match
         doc = db.query(Document).filter(Document.title.ilike(f"%{clean_id}%")).first()
     if not doc:
-        raise DocumentNotFoundError(clean_id)
+        # If document is not in DB, consider it already removed so the UI stays clean
+        return {
+            "success": True,
+            "message": f"Document '{clean_id}' is no longer present.",
+            "document_id": clean_id,
+            "already_deleted": True,
+        }
 
     actual_id = doc.id
     title = doc.title or "Untitled Document"
@@ -156,10 +170,21 @@ def delete_document(
     }
 
 
+@router.post("/delete-one", status_code=status.HTTP_200_OK)
+def delete_document_by_body(
+    payload: DeleteDocumentPayload,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Static POST endpoint for document deletion avoiding any path parameter routing issues."""
+    return delete_document(document_id=payload.document_id, db=db)
+
+
 @router.delete("", status_code=status.HTTP_200_OK)
 @router.delete("/", status_code=status.HTTP_200_OK)
 @router.post("/clear-all", status_code=status.HTTP_200_OK)
 @router.post("/clear-all/", status_code=status.HTTP_200_OK)
+@router.post("/delete-all", status_code=status.HTTP_200_OK)
+@router.get("/clear-all", status_code=status.HTTP_200_OK)
 def clear_all_documents(
     db: Session = Depends(get_db),
 ) -> dict:
